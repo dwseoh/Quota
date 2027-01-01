@@ -44,5 +44,5 @@ def get_sandboxes_collection():
     return MongoDB.get_collection("sandboxes")
 
 
-def get_chat_requests_collection():
-    return MongoDB.get_collection("chat_requests")
+def get_chat_visitors_collection():
+    return MongoDB.get_collection("chat_visitors")

@@ -1,3 +1,4 @@
+import asyncio
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -25,8 +26,8 @@ class FakeRag:
 
 @pytest.fixture
 def collection(monkeypatch):
-    collection = AsyncMongoMockClient()["test"]["chat_requests"]
-    monkeypatch.setattr(chat_limiter, "get_chat_requests_collection", lambda: collection)
+    collection = AsyncMongoMockClient()["test"]["chat_visitors"]
+    monkeypatch.setattr(chat_limiter, "get_chat_visitors_collection", lambda: collection)
     monkeypatch.setattr(chat_limiter, "_index_created", False)
     monkeypatch.setattr(settings, "chat_limit_per_hour", 2)
     monkeypatch.setattr(chat, "get_gemini_service", FakeGemini)
@@ -66,9 +67,10 @@ def test_ipv6_addresses_on_one_connection_share_a_limit(collection):
 
 
 def test_requests_older_than_an_hour_do_not_count(collection):
-    old = datetime.now(timezone.utc) - timedelta(minutes=61)
-    collection.delegate.insert_many([{"visitor": "1.1.1.1", "at": old} for _ in range(5)])
-    assert [send(), send(), send()] == [200, 200, 429]
+    now = datetime.now(timezone.utc)
+    times = [now - timedelta(minutes=61), now - timedelta(minutes=59)]
+    asyncio.run(collection.insert_one({"_id": "1.1.1.1", "at": now, "times": times}))
+    assert [send(), send()] == [200, 429]
 
 
 def test_limit_comes_from_the_environment(monkeypatch):

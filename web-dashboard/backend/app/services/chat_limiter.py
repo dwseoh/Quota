@@ -6,7 +6,7 @@ from ipaddress import ip_address, ip_network
 from fastapi import HTTPException, Request
 
 from app.config import settings
-from app.db.mongodb import get_chat_requests_collection
+from app.db.mongodb import get_chat_visitors_collection
 
 WINDOW = timedelta(hours=1)
 _index_created = False
@@ -28,21 +28,25 @@ def get_visitor(request: Request) -> str:
 
 async def enforce_chat_limit(request: Request) -> None:
     global _index_created
-    collection = get_chat_requests_collection()
+    collection = get_chat_visitors_collection()
     if not _index_created:
         await collection.create_index("at", expireAfterSeconds=int(WINDOW.total_seconds()))
         _index_created = True
 
     visitor = get_visitor(request)
     now = datetime.now(timezone.utc)
-    # added before counting, so simultaneous requests can't all slip under the limit
-    added = await collection.insert_one({"visitor": visitor, "at": now})
-    count = await collection.count_documents({
-        "visitor": visitor,
-        "at": {"$gt": now - WINDOW},
-        # ignores requests added after this one, or a burst would block itself entirely
-        "_id": {"$lte": added.inserted_id},
-    })
-    if count > settings.chat_limit_per_hour:
-        await collection.delete_one({"_id": added.inserted_id})
+    limit = settings.chat_limit_per_hour
+    await collection.update_one({"_id": visitor}, {"$set": {"at": now}}, upsert=True)
+    # one atomic update both checks and counts, so parallel requests on any instance can't pass the limit
+    counted = await collection.update_one(
+        {
+            "_id": visitor,
+            "$or": [
+                {f"times.{limit - 1}": {"$exists": False}},
+                {"times.0": {"$lte": now - WINDOW}},
+            ],
+        },
+        {"$push": {"times": {"$each": [now], "$slice": -limit}}},
+    )
+    if counted.matched_count == 0:
         raise HTTPException(status_code=429, detail="Chat limit reached. Try again later.")
