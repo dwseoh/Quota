@@ -24,6 +24,7 @@ steps:
       - '--set-env-vars'
       - 'API_TITLE=Quota Backend API,API_VERSION=1.0.0,DEBUG=false'
       - '--set-secrets'
+      # the app reads MONGODB_URI, the stored secret is named MONGODB_URL
       - 'GEMINI_API_KEY=GEMINI_API_KEY:latest,MONGODB_URI=MONGODB_URL:latest'
 
 images:
