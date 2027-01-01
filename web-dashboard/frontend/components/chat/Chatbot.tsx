@@ -4,7 +4,7 @@ import React, { useState, useRef, useEffect } from "react";
 import { useArchitectureStore } from "@/lib/store";
 import { Send, Bot, User, Trash2 } from "lucide-react";
 import { generateId } from "@/lib/utils";
-import { sendChatMessage, clearSession } from "@/lib/api";
+import { sendChatMessage, clearSession, ChatLimitError } from "@/lib/api";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
@@ -115,7 +115,9 @@ export default function Chatbot() {
             const errorMessage = {
                 id: generateId(),
                 role: "assistant" as const,
-                content: "Sorry, I'm having trouble connecting to the backend. Is it running?",
+                content: error instanceof ChatLimitError
+                    ? "You've reached the hourly chat limit. Please try again later."
+                    : "Sorry, I'm having trouble connecting to the backend. Is it running?",
                 timestamp: Date.now(),
             };
             addChatMessage(errorMessage);

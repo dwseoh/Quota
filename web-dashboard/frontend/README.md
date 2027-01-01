@@ -7,7 +7,7 @@ next.js dashboard for the architecture sandbox. uses react flow for the canvas a
 1. `npm install`
 2. `npm run dev`
 
-runs at `localhost:3000`. needs the backend up at `localhost:8000`.
+runs at `localhost:3000`. needs the backend up at `localhost:8000`, or set `API_URL` to another backend. the address is built in, so rebuild after changing it.
 
 ## features
 
