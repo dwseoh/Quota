@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"flag"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -58,7 +57,8 @@ func walk(node ast.Node, fset *token.FileSet, loopLine int, hits *[]Hit) {
 	}
 	switch n := node.(type) {
 	case *ast.ForStmt, *ast.RangeStmt:
-		pos := fset.Position(node.Pos())
+		// false ignores //line comments, which point generated code at another file
+		pos := fset.PositionFor(node.Pos(), false)
 		ast.Inspect(node, func(inner ast.Node) bool {
 			if inner == node {
 				return true
@@ -66,7 +66,7 @@ func walk(node ast.Node, fset *token.FileSet, loopLine int, hits *[]Hit) {
 			if call, ok := inner.(*ast.CallExpr); ok {
 				name := callName(call.Fun)
 				if name != "" && isCostly(name) {
-					p := fset.Position(call.Pos())
+					p := fset.PositionFor(call.Pos(), false)
 					*hits = append(*hits, Hit{
 						Line:          p.Line,
 						Col:           p.Column - 1,
@@ -109,11 +109,14 @@ func walk(node ast.Node, fset *token.FileSet, loopLine int, hits *[]Hit) {
 }
 
 func main() {
-	file := flag.String("file", "", "go file to check")
-	flag.Parse()
+	if len(os.Args) < 2 {
+		json.NewEncoder(os.Stdout).Encode([]Hit{})
+		return
+	}
 
+	fp := os.Args[1]
 	fset := token.NewFileSet()
-	f, err := parser.ParseFile(fset, *file, nil, 0)
+	f, err := parser.ParseFile(fset, fp, nil, 0)
 	if err != nil {
 		json.NewEncoder(os.Stdout).Encode([]Hit{})
 		return

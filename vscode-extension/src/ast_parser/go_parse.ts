@@ -1,4 +1,5 @@
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import { execFile } from 'child_process';
 import { CodeUnit } from '../types';
@@ -19,29 +20,44 @@ export async function findGoBin(): Promise<string | null> {
   return cachedGoBin;
 }
 
-async function parseGoWithSubprocess(filePath: string): Promise<CodeUnit[]> {
-  const bin = await findGoBin();
-  if (!bin) {
+const builds = new Map<string, Promise<string>>();
+
+// built once per session, since `go run` adds about 0.1s to every file
+function buildGoScript(goBin: string, script: string): Promise<string> {
+  let build = builds.get(script);
+  if (!build) {
+    build = new Promise((resolve, reject) => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'quota-go-'));
+      process.once('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
+      const binary = path.join(dir, process.platform === 'win32' ? 'script.exe' : 'script');
+      // run from the script's own directory to avoid interference from user's go.mod
+      const options = { timeout: 15000, cwd: path.dirname(script) };
+      execFile(goBin, ['build', '-o', binary, script], options, (err) => {
+        if (err) { reject(err); }
+        else { resolve(binary); }
+      });
+    });
+    builds.set(script, build);
+  }
+  return build;
+}
+
+export async function runGoScript(script: string, filePath: string): Promise<string> {
+  const goBin = await findGoBin();
+  if (!goBin) {
     throw new Error('go not found');
   }
-
-  const stdout = await new Promise<string>((resolve, reject) => {
-    execFile(
-      bin,
-      // a bare .go path would be compiled as another source file
-      ['run', GO_EXTRACT_SCRIPT, '-file', filePath],
-      {
-        timeout: 15000,
-        maxBuffer: 10 * 1024 * 1024,
-        // run from the script's own directory to avoid interference from user's go.mod
-        cwd: path.dirname(GO_EXTRACT_SCRIPT),
-      },
-      (err, out) => {
-        if (err) { reject(err); }
-        else { resolve(out); }
-      },
-    );
+  const binary = await buildGoScript(goBin, script);
+  return new Promise((resolve, reject) => {
+    execFile(binary, [filePath], { timeout: 15000, maxBuffer: 10 * 1024 * 1024 }, (err, out) => {
+      if (err) { reject(err); }
+      else { resolve(out); }
+    });
   });
+}
+
+async function parseGoWithSubprocess(filePath: string): Promise<CodeUnit[]> {
+  const stdout = await runGoScript(GO_EXTRACT_SCRIPT, filePath);
 
   const result: {
     units: Array<{ type: string; name: string; startLine: number; endLine: number; body: string }>;
