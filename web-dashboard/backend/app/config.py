@@ -28,6 +28,9 @@ class Settings(BaseSettings):
         """Get CORS origins as a list."""
         return [origin.strip() for origin in self.cors_origins.split(",")]
     
+    # Chat requests allowed per visitor per hour
+    chat_limit_per_hour: int = 20
+    
     # Server
     host: str = "0.0.0.0"
     port: int = 8000
