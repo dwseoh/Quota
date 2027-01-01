@@ -4,7 +4,7 @@ import { execFile } from 'child_process';
 import { CodeUnit } from '../types';
 import { extractImports } from './imports';
 
-const PYTHON_EXTRACT_SCRIPT = path.join(__dirname, '../../../scripts/python_extract.py');
+const PYTHON_EXTRACT_SCRIPT = path.join(__dirname, '../../scripts/python_extract.py');
 
 let cachedPythonBin: string | null | undefined = undefined;
 

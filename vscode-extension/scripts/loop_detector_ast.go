@@ -57,7 +57,8 @@ func walk(node ast.Node, fset *token.FileSet, loopLine int, hits *[]Hit) {
 	}
 	switch n := node.(type) {
 	case *ast.ForStmt, *ast.RangeStmt:
-		pos := fset.Position(node.Pos())
+		// false ignores //line comments, which point generated code at another file
+		pos := fset.PositionFor(node.Pos(), false)
 		ast.Inspect(node, func(inner ast.Node) bool {
 			if inner == node {
 				return true
@@ -65,7 +66,7 @@ func walk(node ast.Node, fset *token.FileSet, loopLine int, hits *[]Hit) {
 			if call, ok := inner.(*ast.CallExpr); ok {
 				name := callName(call.Fun)
 				if name != "" && isCostly(name) {
-					p := fset.Position(call.Pos())
+					p := fset.PositionFor(call.Pos(), false)
 					*hits = append(*hits, Hit{
 						Line:          p.Line,
 						Col:           p.Column - 1,

@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -33,27 +34,24 @@ func bodyFromLines(lines []string, start, end int) string {
 }
 
 func main() {
+	// a failed exit makes the caller use its regex fallback, an empty result would not
 	if len(os.Args) < 2 {
-		json.NewEncoder(os.Stdout).Encode(Result{Units: []Unit{}, Imports: []string{}})
-		return
+		fmt.Fprintln(os.Stderr, "missing file argument")
+		os.Exit(1)
 	}
 
 	fp := os.Args[1]
 	src, err := os.ReadFile(fp)
 	if err != nil {
-		json.NewEncoder(os.Stdout).Encode(Result{Units: []Unit{}, Imports: []string{}})
-		return
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
 	}
 
 	fset := token.NewFileSet()
 	f, err := parser.ParseFile(fset, fp, src, 0)
 	if err != nil {
-		// partial parse — still try to extract what we can
-		f, _ = parser.ParseFile(fset, fp, src, parser.AllErrors)
-		if f == nil {
-			json.NewEncoder(os.Stdout).Encode(Result{Units: []Unit{}, Imports: []string{}})
-			return
-		}
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
 	}
 
 	lines := getLines(string(src))
@@ -70,8 +68,9 @@ func main() {
 		fd, ok := decl.(*ast.FuncDecl)
 		if !ok { continue }
 
-		start := fset.Position(fd.Pos()).Line
-		end := fset.Position(fd.End()).Line
+		// false ignores //line comments, which point generated code at another file
+		start := fset.PositionFor(fd.Pos(), false).Line
+		end := fset.PositionFor(fd.End(), false).Line
 
 		name := fd.Name.Name
 		unitType := "function"

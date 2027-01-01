@@ -4,7 +4,7 @@ import { parse } from '@typescript-eslint/parser';
 import * as path from 'path';
 import { execFile } from 'child_process';
 import { findPythonBin } from '../../ast_parser';
-import { findGoBin } from '../../ast_parser/go_parse';
+import { runGoScript } from '../../ast_parser/go_parse';
 import { getJavaParser } from '../../ast_parser/java_parse';
 import { getCSharpParser } from '../../ast_parser/cs_parse';
 
@@ -312,25 +312,8 @@ export class LoopDetector implements OptimizationDetector {
      * analyze go using go/ast subprocess, no fallback (indentation is unreliable for go).
      */
     private async analyzeGo(filePath: string, content: string, fileUri: string): Promise<OptimizationSuggestion[]> {
-        const bin = await findGoBin();
-        if (!bin) { return []; }
-
         try {
-            const stdout = await new Promise<string>((resolve, reject) => {
-                execFile(
-                    bin,
-                    ['run', GO_LOOP_SCRIPT, filePath],
-                    {
-                        timeout: 15000,
-                        maxBuffer: 2 * 1024 * 1024,
-                        cwd: path.dirname(GO_LOOP_SCRIPT),
-                    },
-                    (err, out) => {
-                        if (err) { reject(err); }
-                        else { resolve(out); }
-                    },
-                );
-            });
+            const stdout = await runGoScript(GO_LOOP_SCRIPT, filePath);
 
             const hits: Array<{ line: number; col: number; callName: string; loopStartLine: number }> = JSON.parse(stdout);
             return hits.map(hit => {

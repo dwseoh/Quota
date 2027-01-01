@@ -1,10 +1,11 @@
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import { execFile } from 'child_process';
 import { CodeUnit } from '../types';
 import { extractImports } from './imports';
 
-const GO_EXTRACT_SCRIPT = path.join(__dirname, '../../../scripts/go_extract.go');
+const GO_EXTRACT_SCRIPT = path.join(__dirname, '../../scripts/go_extract.go');
 
 let cachedGoBin: string | null | undefined = undefined;
 
@@ -19,28 +20,62 @@ export async function findGoBin(): Promise<string | null> {
   return cachedGoBin;
 }
 
-async function parseGoWithSubprocess(filePath: string): Promise<CodeUnit[]> {
-  const bin = await findGoBin();
-  if (!bin) {
+const MAX_BUILDS = 2;
+const builds = new Map<string, Promise<string>>();
+const buildCounts = new Map<string, number>();
+
+// built once per session, since `go run` adds about 0.1s to every file
+function buildGoScript(goBin: string, script: string): Promise<string> {
+  let build = builds.get(script);
+  if (!build) {
+    buildCounts.set(script, (buildCounts.get(script) ?? 0) + 1);
+    build = new Promise((resolve, reject) => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'quota-go-'));
+      process.once('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
+      const binary = path.join(dir, process.platform === 'win32' ? 'script.exe' : 'script');
+      // run from the script's own directory to avoid interference from user's go.mod
+      const options = { timeout: 15000, cwd: path.dirname(script) };
+      execFile(goBin, ['build', '-o', binary, script], options, (err) => {
+        if (err) { reject(err); }
+        else { resolve(binary); }
+      });
+    });
+    builds.set(script, build);
+  }
+  return build;
+}
+
+export async function runGoScript(script: string, filePath: string): Promise<string> {
+  const goBin = await findGoBin();
+  if (!goBin) {
     throw new Error('go not found');
   }
+  for (;;) {
+    const build = buildGoScript(goBin, script);
+    let built = false;
+    try {
+      const binary = await build;
+      built = true;
+      return await new Promise<string>((resolve, reject) => {
+        execFile(binary, [filePath], { timeout: 15000, maxBuffer: 10 * 1024 * 1024 }, (err, out) => {
+          if (err) { reject(err); }
+          else { resolve(out); }
+        });
+      });
+    } catch (err) {
+      // ENOENT means a temp cleaner removed the binary, any other run error is about the file
+      if (built && (err as NodeJS.ErrnoException).code !== 'ENOENT') { throw err; }
+      // another caller may have started the rebuild already
+      if (builds.get(script) === build) {
+        if (buildCounts.get(script)! >= MAX_BUILDS) { throw err; }
+        builds.delete(script);
+      }
+    }
+  }
+}
 
-  const stdout = await new Promise<string>((resolve, reject) => {
-    execFile(
-      bin,
-      ['run', GO_EXTRACT_SCRIPT, filePath],
-      {
-        timeout: 15000,
-        maxBuffer: 10 * 1024 * 1024,
-        // run from the script's own directory to avoid interference from user's go.mod
-        cwd: path.dirname(GO_EXTRACT_SCRIPT),
-      },
-      (err, out) => {
-        if (err) { reject(err); }
-        else { resolve(out); }
-      },
-    );
-  });
+async function parseGoWithSubprocess(filePath: string): Promise<CodeUnit[]> {
+  const stdout = await runGoScript(GO_EXTRACT_SCRIPT, filePath);
 
   const result: {
     units: Array<{ type: string; name: string; startLine: number; endLine: number; body: string }>;
