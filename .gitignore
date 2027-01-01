@@ -109,3 +109,6 @@ test-analyze.js
 !src/test/*.test.ts
 *__pycache__
 /__pycache__
+
+# --- agent workspace ---
+.workspace/
