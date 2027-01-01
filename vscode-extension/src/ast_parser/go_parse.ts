@@ -4,7 +4,7 @@ import { execFile } from 'child_process';
 import { CodeUnit } from '../types';
 import { extractImports } from './imports';
 
-const GO_EXTRACT_SCRIPT = path.join(__dirname, '../../../scripts/go_extract.go');
+const GO_EXTRACT_SCRIPT = path.join(__dirname, '../../scripts/go_extract.go');
 
 let cachedGoBin: string | null | undefined = undefined;
 
@@ -28,7 +28,8 @@ async function parseGoWithSubprocess(filePath: string): Promise<CodeUnit[]> {
   const stdout = await new Promise<string>((resolve, reject) => {
     execFile(
       bin,
-      ['run', GO_EXTRACT_SCRIPT, filePath],
+      // a bare .go path would be compiled as another source file
+      ['run', GO_EXTRACT_SCRIPT, '-file', filePath],
       {
         timeout: 15000,
         maxBuffer: 10 * 1024 * 1024,

@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"flag"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -108,14 +109,11 @@ func walk(node ast.Node, fset *token.FileSet, loopLine int, hits *[]Hit) {
 }
 
 func main() {
-	if len(os.Args) < 2 {
-		json.NewEncoder(os.Stdout).Encode([]Hit{})
-		return
-	}
+	file := flag.String("file", "", "go file to check")
+	flag.Parse()
 
-	fp := os.Args[1]
 	fset := token.NewFileSet()
-	f, err := parser.ParseFile(fset, fp, nil, 0)
+	f, err := parser.ParseFile(fset, *file, nil, 0)
 	if err != nil {
 		json.NewEncoder(os.Stdout).Encode([]Hit{})
 		return

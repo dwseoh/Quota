@@ -2,6 +2,8 @@ package main
 
 import (
 	"encoding/json"
+	"flag"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -33,27 +35,21 @@ func bodyFromLines(lines []string, start, end int) string {
 }
 
 func main() {
-	if len(os.Args) < 2 {
-		json.NewEncoder(os.Stdout).Encode(Result{Units: []Unit{}, Imports: []string{}})
-		return
-	}
+	file := flag.String("file", "", "go file to parse")
+	flag.Parse()
 
-	fp := os.Args[1]
-	src, err := os.ReadFile(fp)
+	// a failed exit makes the caller use its regex fallback, an empty result would not
+	src, err := os.ReadFile(*file)
 	if err != nil {
-		json.NewEncoder(os.Stdout).Encode(Result{Units: []Unit{}, Imports: []string{}})
-		return
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
 	}
 
 	fset := token.NewFileSet()
-	f, err := parser.ParseFile(fset, fp, src, 0)
+	f, err := parser.ParseFile(fset, *file, src, 0)
 	if err != nil {
-		// partial parse — still try to extract what we can
-		f, _ = parser.ParseFile(fset, fp, src, parser.AllErrors)
-		if f == nil {
-			json.NewEncoder(os.Stdout).Encode(Result{Units: []Unit{}, Imports: []string{}})
-			return
-		}
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
 	}
 
 	lines := getLines(string(src))

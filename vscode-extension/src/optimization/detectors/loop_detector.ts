@@ -319,7 +319,8 @@ export class LoopDetector implements OptimizationDetector {
             const stdout = await new Promise<string>((resolve, reject) => {
                 execFile(
                     bin,
-                    ['run', GO_LOOP_SCRIPT, filePath],
+                    // a bare .go path would be compiled as another source file
+                    ['run', GO_LOOP_SCRIPT, '-file', filePath],
                     {
                         timeout: 15000,
                         maxBuffer: 2 * 1024 * 1024,
