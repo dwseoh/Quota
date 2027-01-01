@@ -20,12 +20,15 @@ export async function findGoBin(): Promise<string | null> {
   return cachedGoBin;
 }
 
+const MAX_BUILDS = 2;
 const builds = new Map<string, Promise<string>>();
+const buildCounts = new Map<string, number>();
 
 // built once per session, since `go run` adds about 0.1s to every file
 function buildGoScript(goBin: string, script: string): Promise<string> {
   let build = builds.get(script);
   if (!build) {
+    buildCounts.set(script, (buildCounts.get(script) ?? 0) + 1);
     build = new Promise((resolve, reject) => {
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'quota-go-'));
       process.once('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
@@ -47,13 +50,28 @@ export async function runGoScript(script: string, filePath: string): Promise<str
   if (!goBin) {
     throw new Error('go not found');
   }
-  const binary = await buildGoScript(goBin, script);
-  return new Promise((resolve, reject) => {
-    execFile(binary, [filePath], { timeout: 15000, maxBuffer: 10 * 1024 * 1024 }, (err, out) => {
-      if (err) { reject(err); }
-      else { resolve(out); }
-    });
-  });
+  for (;;) {
+    const build = buildGoScript(goBin, script);
+    let built = false;
+    try {
+      const binary = await build;
+      built = true;
+      return await new Promise<string>((resolve, reject) => {
+        execFile(binary, [filePath], { timeout: 15000, maxBuffer: 10 * 1024 * 1024 }, (err, out) => {
+          if (err) { reject(err); }
+          else { resolve(out); }
+        });
+      });
+    } catch (err) {
+      // ENOENT means a temp cleaner removed the binary, any other run error is about the file
+      if (built && (err as NodeJS.ErrnoException).code !== 'ENOENT') { throw err; }
+      // another caller may have started the rebuild already
+      if (builds.get(script) === build) {
+        if (buildCounts.get(script)! >= MAX_BUILDS) { throw err; }
+        builds.delete(script);
+      }
+    }
+  }
 }
 
 async function parseGoWithSubprocess(filePath: string): Promise<CodeUnit[]> {
