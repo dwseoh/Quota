@@ -81,7 +81,8 @@ export async function parseJavaFile(filePath: string): Promise<CodeUnit[]> {
   try {
     const content = fs.readFileSync(filePath, 'utf-8');
     const lines = content.split('\n');
-    const imports = [...extractImports(content, '.java'), ...scanJavaManifest(path.dirname(filePath))];
+    const imports = extractImports(content, '.java');
+    const manifestPackages = scanJavaManifest(path.dirname(filePath));
     const tree = parser.parse(content);
     if (!tree) { return parseJavaFileBasic(filePath); }
     const units: CodeUnit[] = [];
@@ -100,6 +101,7 @@ export async function parseJavaFile(filePath: string): Promise<CodeUnit[]> {
           name,
           body: nodeText(node, lines),
           dependencies: imports,
+          manifestPackages,
           location: { fileUri: filePath, startLine, startColumn: node.startPosition.column, endLine, endColumn: node.endPosition.column },
         });
 
@@ -123,6 +125,7 @@ export async function parseJavaFile(filePath: string): Promise<CodeUnit[]> {
           name: qualifiedName,
           body: nodeText(node, lines),
           dependencies: imports,
+          manifestPackages,
           location: { fileUri: filePath, startLine, startColumn: node.startPosition.column, endLine, endColumn: node.endPosition.column },
         });
         return;
@@ -145,7 +148,8 @@ function parseJavaFileBasic(filePath: string): CodeUnit[] {
   try {
     const content = fs.readFileSync(filePath, 'utf-8');
     const lines = content.split('\n');
-    const imports = [...extractImports(content, '.java'), ...scanJavaManifest(path.dirname(filePath))];
+    const imports = extractImports(content, '.java');
+    const manifestPackages = scanJavaManifest(path.dirname(filePath));
     const units: CodeUnit[] = [];
     const basename = path.basename(filePath);
 
@@ -173,6 +177,7 @@ function parseJavaFileBasic(filePath: string): CodeUnit[] {
           name: currentClass,
           body: lines.slice(i, endLine).join('\n'),
           dependencies: imports,
+          manifestPackages,
           location: { fileUri: filePath, startLine, startColumn: 0, endLine, endColumn: 0 },
         });
         continue;
@@ -198,6 +203,7 @@ function parseJavaFileBasic(filePath: string): CodeUnit[] {
           name: qualifiedName,
           body: lines.slice(i, endLine).join('\n'),
           dependencies: imports,
+          manifestPackages,
           location: { fileUri: filePath, startLine, startColumn: 0, endLine, endColumn: 0 },
         });
       }

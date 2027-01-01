@@ -34,8 +34,8 @@ export function extractImports(content: string, ext: string): string[] {
         const m = trimmed.match(/"([^"]+)"/);
         if (m) { imports.push(m[1]); }
       } else {
-        // single-line: import "path"
-        const m = trimmed.match(/^import\s+"([^"]+)"/);
+        // single-line: import "path" or import alias "path"
+        const m = trimmed.match(/^import\s+(?:[\w.]+\s+)?"([^"]+)"/);
         if (m) { imports.push(m[1]); }
       }
     }

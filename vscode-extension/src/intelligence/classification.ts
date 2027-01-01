@@ -1,5 +1,13 @@
 import { ContextBundle, ApiClassification } from '../types';
-import { extractPackageFromImport, lookupProvider } from '../data/provider_registry';
+import {
+  extractPackageFromImport,
+  hasLlmCallSite,
+  hasManifestCallSite,
+  lookupBarePackage,
+  lookupProvider,
+  ProviderInfo,
+  usesBarePackageNames,
+} from '../data/provider_registry';
 import { getGenAI } from './gemini_client';
 
 export async function classifyApiUsage(
@@ -42,6 +50,11 @@ export async function classifyApiUsage(
   }
 }
 
+function listDependencies(bundle: ContextBundle): string[] {
+  const imports = bundle.imports.split('\n').filter(i => i.trim());
+  return [...imports, ...(bundle.manifestPackages ?? [])];
+}
+
 function buildClassificationPrompt(bundle: ContextBundle): string {
   return `Analyze this code and classify its API usage.
 
@@ -52,7 +65,7 @@ ${bundle.code}
 
 Dependencies:
 \`\`\`
-${bundle.imports}
+${listDependencies(bundle).join('\n')}
 \`\`\`
 
 Tasks:
@@ -108,7 +121,7 @@ export function extractApiPatterns(bundle: ContextBundle): {
     keywords: [] as string[]
   };
 
-  patterns.imports = bundle.imports.split('\n').filter(i => i.trim());
+  patterns.imports = listDependencies(bundle);
 
   const apiCallPatterns = [
     /(\w+)\.(\w+)\([^)]*\)/g,
@@ -282,24 +295,44 @@ function parseBatchResponse(
   }
 }
 
-export function detectProvidersQuick(bundle: ContextBundle): ApiClassification | null {
-  const importLines = bundle.imports.split('\n').filter(l => l.trim());
+function detectFromBarePackages(packages: string[], bundle: ContextBundle): ProviderInfo | null {
+  const filePath = bundle.location.fileUri;
+  const lookupAll = (names: string[]) =>
+    names.map(name => lookupBarePackage(name, filePath)).filter(info => info !== null);
+  const isCalled = (info: ProviderInfo) =>
+    info.category === 'llm' && hasLlmCallSite(bundle.code, info.provider, filePath);
 
-  for (const line of importLines) {
+  const imported = lookupAll(packages);
+  const fromManifest = lookupAll(bundle.manifestPackages ?? []);
+
+  return imported.find(isCalled)
+    ?? fromManifest.find(info => hasManifestCallSite(bundle.code, info.provider, filePath))
+    ?? imported.find(info => info.category !== 'llm')
+    ?? imported[0]
+    ?? null;
+}
+
+function detectFromImportStatements(lines: string[]): ProviderInfo | null {
+  for (const line of lines) {
     const pkg = extractPackageFromImport(line);
-    if (!pkg) {
-      continue;
-    }
-    const info = lookupProvider(pkg);
+    const info = pkg ? lookupProvider(pkg) : null;
     if (info) {
-      return {
-        role: 'consumer',
-        category: info.category,
-        provider: info.provider,
-        confidence: 0.9,
-      };
+      return info;
     }
   }
-
   return null;
+}
+
+export function detectProvidersQuick(bundle: ContextBundle): ApiClassification | null {
+  const importLines = bundle.imports.split('\n').filter(l => l.trim());
+  const info = usesBarePackageNames(bundle.location.fileUri)
+    ? detectFromBarePackages(importLines, bundle)
+    : detectFromImportStatements(importLines);
+
+  return info && {
+    role: 'consumer',
+    category: info.category,
+    provider: info.provider,
+    confidence: 0.9,
+  };
 }

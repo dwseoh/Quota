@@ -16,7 +16,7 @@ export function collectLlmCallsFromGraph(graph: CodespaceGraph): llm_call[] {
     if (classification && classification.role === 'consumer') {
       const isLlm = classification.category === 'llm';
 
-      if (isLlm && !hasLlmCallSite(unit.body, classification.provider)) {
+      if (isLlm && !hasLlmCallSite(unit.body, classification.provider, unit.location.fileUri)) {
         continue;
       }
 

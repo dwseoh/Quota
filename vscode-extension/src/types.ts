@@ -44,12 +44,14 @@ export interface CodeUnit {
   name: string;
   body: string;            // source code
   dependencies: string[];  // import statements
+  manifestPackages?: string[]; // from pom.xml, build.gradle or .csproj
   location: LocationMetadata;
 }
 
 export interface ContextBundle {
   code: string;            // function body
   imports: string;         // relevant dependencies
+  manifestPackages?: string[];
   location: LocationMetadata;
 }
 
