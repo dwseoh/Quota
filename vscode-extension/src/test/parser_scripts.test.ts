@@ -52,6 +52,16 @@ suite('parser scripts', () => {
             assert.deepStrictEqual(units.map(u => u.name), ['f', 'A', 'A.m']);
         });
 
+        test('lists nested functions and classes', async () => {
+            const units = await parsePythonFile(write('a.py', 'def create_app():\n    def route():\n        pass\n\nclass A:\n    class B:\n        def m(self):\n            pass\n'));
+            assert.deepStrictEqual(units.map(u => u.name), ['create_app', 'create_app.route', 'A', 'A.B', 'A.B.m']);
+        });
+
+        test('keeps imports in file order', async () => {
+            const units = await parsePythonFile(write('a.py', 'try:\n    import openai\nexcept ImportError:\n    pass\nimport boto3\n\ndef f():\n    pass\n'));
+            assert.deepStrictEqual(units[0].dependencies, ['import openai', 'import boto3']);
+        });
+
         test('keeps bodies aligned after a form feed', async () => {
             const units = await parsePythonFile(write('a.py', 'x = 1\n\f\ndef f():\n    return 2\n'));
             assert.deepStrictEqual(units.map(u => u.body), ['def f():\n    return 2']);
@@ -88,6 +98,16 @@ suite('parser scripts', () => {
             const uri = vscode.Uri.file(write('a.go', GO));
             const suggestions = await new LoopDetector().analyze({ uri, content: GO, languageId: 'go' });
             assert.deepStrictEqual(suggestions.map(s => s.location.startLine), [9]);
+        });
+
+        test('ignores line directives in generated code', async function () {
+            this.timeout(20000);
+            const content = GO.replace('type Server', '//line gen.y:100\ntype Server');
+            const file = write('a.go', content);
+            const units = await parseGoFile(file);
+            assert.deepStrictEqual(units.map(u => [u.name, u.location.startLine]), [['Server.Handle', 8]]);
+            const suggestions = await new LoopDetector().analyze({ uri: vscode.Uri.file(file), content, languageId: 'go' });
+            assert.deepStrictEqual(suggestions.map(s => [s.location.startLine, s.location.startColumn]), [[10, 2]]);
         });
     });
 
