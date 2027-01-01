@@ -23,4 +23,6 @@ this is the vscode extension for tracking api costs. it uses tree-sitter to pars
 
 ## testing
 
+`npm test` runs the suite in a real vs code window. it needs node 22 or newer.
+
 check `test_files/` for `test_openai.py` and `test_anthropic.ts`. run `npm run watch` while devving.
