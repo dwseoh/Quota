@@ -18,6 +18,13 @@ export interface RegisterCommandsDeps {
   onGeminiRefinementComplete?: () => void;
 }
 
+export function format_call_details(call: llm_call): string {
+  const model = call.model ?? 'model not specified';
+  const cost = call.estimated_cost !== null ? `~$${call.estimated_cost.toFixed(6)}` : 'unknown';
+
+  return `${call.provider} • ${model}\nLine: ${call.line}\nTokens: ~${call.estimated_tokens}\nCost: ${cost}\nPrompt: "${call.prompt_text.substring(0, 50)}..."`;
+}
+
 export function registerQuotaCommands(context: vscode.ExtensionContext, deps: RegisterCommandsDeps): void {
   const { workspaceRoot, tree_provider, codelens_provider, refreshWorkspaceAnalysis, onGeminiRefinementComplete } = deps;
 
@@ -101,10 +108,7 @@ export function registerQuotaCommands(context: vscode.ExtensionContext, deps: Re
       'quota.showCallDetails',
       (item) => {
         if (item.call_data) {
-          const call = item.call_data;
-          vscode.window.showInformationMessage(
-            `${call.provider} • ${call.model}\nLine: ${call.line}\nTokens: ~${call.estimated_tokens}\nCost: ~$${call.estimated_cost.toFixed(6)}\nPrompt: "${call.prompt_text.substring(0, 50)}..."`
-          );
+          vscode.window.showInformationMessage(format_call_details(item.call_data));
         }
       }
     )
