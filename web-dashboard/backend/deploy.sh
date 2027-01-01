@@ -41,7 +41,7 @@ gcloud run deploy $SERVICE_NAME \
     --platform managed \
     --region $REGION \
     --allow-unauthenticated \
-    --set-env-vars "^;^API_TITLE=Quota Backend API;API_VERSION=1.0.0;DEBUG=false;CORS_ORIGINS=https://www.innovation-without-going-broke.tech,https://innovation-without-going-broke.tech" \
+    --set-env-vars "^;^API_TITLE=Quota Backend API;API_VERSION=1.0.0;DEBUG=false;CHAT_LIMIT_PER_HOUR=20;CORS_ORIGINS=https://www.innovation-without-going-broke.tech,https://innovation-without-going-broke.tech" \
     --set-secrets "GEMINI_API_KEY=GEMINI_API_KEY:latest,MONGODB_URI=MONGODB_URL:latest"
 
 # Get the service URL

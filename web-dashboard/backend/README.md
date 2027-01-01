@@ -13,7 +13,7 @@ runs at `localhost:8000`. docs at `/docs`.
 
 ## settings
 
-- `CHAT_LIMIT_PER_HOUR`: chat messages each visitor can send per hour, 20 by default.
+- `CHAT_LIMIT_PER_HOUR`: chat messages each visitor can send per hour, 20 by default. each deploy resets it to the value in `deploy.sh` or `cloudbuild.yaml`.
 - `CORS_ORIGINS`: sites allowed to call the backend, separated by commas. `deploy.sh` and `cloudbuild.yaml` set it for production.
 
 ## tests
