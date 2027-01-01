@@ -1,3 +1,5 @@
+import * as path from 'path';
+
 // maps sdk/package names to provider and category.
 // used for import-only detection — no body scanning.
 // add entries here to expand detection coverage.
@@ -148,11 +150,12 @@ export const CSHARP_PACKAGES: Record<string, ProviderInfo> = {
     'AWSSDK':                       { provider: 'aws',         category: 'cloud' },
     'Google.Cloud':                 { provider: 'gcp',         category: 'cloud' },
     'Azure':                        { provider: 'azure',       category: 'cloud' },
-    'Cloudinary':                   { provider: 'cloudinary',  category: 'cloud' },
+    'CloudinaryDotNet':             { provider: 'cloudinary',  category: 'cloud' },
 
     // search / vector
     'Pinecone':                     { provider: 'pinecone',    category: 'search' },
     'Elastic':                      { provider: 'elasticsearch', category: 'search' },
+    'Elasticsearch.Net':            { provider: 'elasticsearch', category: 'search' },
     'Algolia':                      { provider: 'algolia',     category: 'search' },
 
     // monitoring
@@ -180,7 +183,7 @@ export const JAVA_PACKAGES: Record<string, ProviderInfo> = {
 
     // database
     'com.mongodb':                  { provider: 'mongodb',     category: 'database' },
-    'org.springframework.data':     { provider: 'mongodb',     category: 'database' },
+    'org.springframework.data.mongodb': { provider: 'mongodb',     category: 'database' },
     'io.github.jan-tennant.supabase': { provider: 'supabase',  category: 'database' },
     'redis.clients':                { provider: 'redis',       category: 'database' },
     'io.lettuce':                   { provider: 'redis',       category: 'database' },
@@ -403,11 +406,142 @@ const GENERIC_LLM_CALL_PATTERNS = [
     /\.invoke\s*\(/,
 ];
 
+interface ImportLanguage {
+    packages: Record<string, ProviderInfo>;
+    llmCalls: Record<string, RegExp[]>;
+    // calls distinctive enough to count when only the project manifest names the sdk.
+    // a manifest covers every file, so a loose pattern here flags unrelated code
+    manifestCalls: Record<string, RegExp[]>;
+}
+
+// languages whose parsers return bare package names instead of import statements.
+// every llm provider in a package table needs its own call patterns here: the shared
+// ones match ordinary code in these languages, such as java's `list.stream()`
+const IMPORT_LANGUAGES: Record<string, ImportLanguage> = {
+    '.go': {
+        packages: GO_PACKAGES,
+        llmCalls: {
+            'openai': [
+                /\.\s*Completions\.\s*New(?:Streaming)?\s*\(/,
+                /\.\s*Responses\.\s*New(?:Streaming)?\s*\(/,
+                /\.\s*Embeddings\.\s*New\s*\(/,
+                /\.\s*Images\.\s*Generate\s*\(/,
+                // sashabaranov/go-openai
+                /\.\s*Create(?:ChatCompletion|Completion|Embeddings|Image)(?:Stream)?\s*\(/,
+            ],
+            'anthropic': [/\.\s*Messages\.\s*New(?:Streaming)?\s*\(/],
+            'gemini': [/\.\s*GenerateContent(?:Stream)?\s*\(/, /\.\s*SendMessage(?:Stream)?\s*\(/],
+            'langchain': [
+                /\.\s*GenerateContent\s*\(/,
+                /\.\s*GenerateFromSinglePrompt\s*\(/,
+                /\bllm\.\s*Call\s*\(/,
+                /\bchains\.\s*(?:Run|Call|Predict)\s*\(/,
+            ],
+        },
+        manifestCalls: {},
+    },
+    '.java': {
+        packages: JAVA_PACKAGES,
+        llmCalls: {
+            'openai': [
+                /\.completions\(\)\s*\.create(?:Streaming)?\s*\(/,
+                /\.responses\(\)\s*\.create(?:Streaming)?\s*\(/,
+                /\.embeddings\(\)\s*\.create\s*\(/,
+                /\.images\(\)\s*\.generate\s*\(/,
+            ],
+            'anthropic': [/\.messages\(\)\s*\.create(?:Streaming)?\s*\(/],
+            'vertex-ai': [
+                /\.generateContent(?:Stream|Async)?\s*\(/,
+                /\.sendMessage(?:Stream|Async)?\s*\(/,
+            ],
+            // needs an argument, because openai's own client has an empty `.chat()`
+            'langchain': [/\.(?:chat|generate)\s*\(\s*[^\s)]/],
+        },
+        manifestCalls: {
+            'openai': [
+                /\.chat\(\)\s*\.completions\(\)\s*\.create(?:Streaming)?\s*\(/,
+                /(?:client|openai)\w*(?:\(\))?\s*\.(?:responses|embeddings)\(\)\s*\.create(?:Streaming)?\s*\(/i,
+                /(?:client|openai)\w*(?:\(\))?\s*\.images\(\)\s*\.generate\s*\(/i,
+            ],
+            'anthropic': [/(?:client|anthropic|claude)\w*(?:\(\))?\s*(?:\.beta\(\)\s*)?\.messages\(\)\s*\.create(?:Streaming)?\s*\(/i],
+        },
+    },
+    '.cs': {
+        packages: CSHARP_PACKAGES,
+        llmCalls: {
+            'openai': [
+                /\.CompleteChat(?:Streaming)?(?:Async)?\s*\(/,
+                // azure functions reply with `req.CreateResponse(...)`, so check the receiver
+                /(?:client|openai|responses)\w*(?:\([^()]*\))?\s*\.CreateResponse(?:Streaming)?(?:Async)?\s*\(/i,
+                /\.GenerateEmbeddings?(?:Async)?\s*\(/,
+                /\.GenerateImages?(?:Async)?\s*\(/,
+                // azure openai 1.x
+                /\.GetChatCompletions(?:Streaming)?(?:Async)?\s*\(/,
+                // betalgo
+                /\.ChatCompletion\s*\.CreateCompletion(?:AsStream)?\s*\(/,
+                /\.Embeddings\s*\.CreateEmbedding\s*\(/,
+            ],
+            'anthropic': [
+                /\.Messages\s*\.Create(?:Streaming)?(?:Async)?\s*\(/,
+                // the community Anthropic.SDK package
+                /\.(?:Get|Stream)ClaudeMessageAsync\s*\(/,
+            ],
+            // semantic kernel, then langchain itself
+            'langchain': [
+                /\.InvokePrompt(?:Streaming)?Async\s*(?:<[^()]+>)?\s*\(/,
+                /kernel\s*\.Invoke(?:Streaming)?Async\s*(?:<[^()]+>)?\s*\(/i,
+                /\.Get(?:Streaming)?ChatMessageContents?Async\s*\(/,
+                /(?:llm|model)\w*\s*\.GenerateAsync\s*\(/i,
+                /chain\w*\s*\.RunAsync\s*\(/i,
+            ],
+        },
+        manifestCalls: {
+            'openai': [
+                /\.CompleteChat(?:Streaming)?(?:Async)?\s*\(/,
+                /\.GetChatCompletions(?:Streaming)?(?:Async)?\s*\(/,
+                /\.ChatCompletion\s*\.CreateCompletion(?:AsStream)?\s*\(/,
+                /(?:client|openai)\w*(?:\([^()]*\))?\s*\.(?:CreateResponse|GenerateEmbeddings?|GenerateImages?)(?:Streaming)?(?:Async)?\s*\(/i,
+            ],
+            'anthropic': [
+                /(?:client|anthropic|claude)\w*\s*(?:\.Beta\s*)?\.Messages\s*\.Create(?:Streaming)?(?:Async)?\s*\(/i,
+                /\.(?:Get|Stream)ClaudeMessageAsync\s*\(/,
+            ],
+        },
+    },
+};
+
+function getImportLanguage(filePath: string): ImportLanguage | undefined {
+    return IMPORT_LANGUAGES[path.extname(filePath)];
+}
+
+export function usesBarePackageNames(filePath: string): boolean {
+    return getImportLanguage(filePath) !== undefined;
+}
+
+// looks a bare package name up in its own language's table. the longest match wins,
+// so com.google.cloud.vertexai isn't taken for com.google.cloud
+export function lookupBarePackage(pkg: string, filePath: string): ProviderInfo | null {
+    const packages = getImportLanguage(filePath)?.packages ?? {};
+    let best = '';
+    for (const key of Object.keys(packages)) {
+        const matches = pkg === key || pkg.startsWith(`${key}.`) || pkg.startsWith(`${key}/`);
+        if (matches && key.length > best.length) { best = key; }
+    }
+    return best ? packages[best] : null;
+}
+
+export function hasManifestCallSite(body: string, provider: string, filePath: string): boolean {
+    const patterns = getImportLanguage(filePath)?.manifestCalls[provider] ?? [];
+    return patterns.some(p => p.test(body));
+}
+
 // returns true if the function body contains an actual api call for the given provider.
 // prevents over-classification of utility functions that happen to live in a file
 // that imports an llm sdk but don't themselves make any api calls.
-export function hasLlmCallSite(body: string, provider: string): boolean {
-    const patterns = LLM_CALL_PATTERNS[provider] ?? GENERIC_LLM_CALL_PATTERNS;
+export function hasLlmCallSite(body: string, provider: string, filePath: string): boolean {
+    const patterns = getImportLanguage(filePath)?.llmCalls[provider]
+        ?? LLM_CALL_PATTERNS[provider]
+        ?? GENERIC_LLM_CALL_PATTERNS;
     return patterns.some(p => p.test(body));
 }
 
@@ -415,7 +549,7 @@ export function hasLlmCallSite(body: string, provider: string): boolean {
 // avoids needing individual entries for every @langchain/x, @ai-sdk/x, etc.
 const LLM_FAMILY_PREFIXES = ['@langchain/', '@ai-sdk/', '@llamaindex/'];
 
-// looks up a package/module name in the registry.
+// looks up a js or python package/module name in the registry.
 // for js: tries exact match, then llm family prefixes, then registry prefix match.
 // for python: tries full dotted name, then root module.
 export function lookupProvider(pkg: string): ProviderInfo | null {
@@ -440,25 +574,6 @@ export function lookupProvider(pkg: string): ProviderInfo | null {
     // python root module fallback
     const root = lower.split('.')[0];
     if (PYTHON_MODULES[root]) {return PYTHON_MODULES[root];}
-
-    // c# exact + prefix match (nuget ids and namespace prefixes)
-    if (CSHARP_PACKAGES[pkg]) { return CSHARP_PACKAGES[pkg]; }
-    for (const key of Object.keys(CSHARP_PACKAGES)) {
-        if (pkg.startsWith(key)) { return CSHARP_PACKAGES[key]; }
-    }
-
-    // java prefix match (e.g. com.openai.OpenAIClient → com.openai)
-    for (const key of Object.keys(JAVA_PACKAGES)) {
-        if (pkg.startsWith(key)) {return JAVA_PACKAGES[key];}
-    }
-
-    // go exact match
-    if (GO_PACKAGES[pkg]) {return GO_PACKAGES[pkg];}
-
-    // go prefix match (handles subpackage imports like github.com/aws/aws-sdk-go-v2/service/s3)
-    for (const key of Object.keys(GO_PACKAGES)) {
-        if (pkg.startsWith(key)) {return GO_PACKAGES[key];}
-    }
 
     return null;
 }

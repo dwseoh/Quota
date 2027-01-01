@@ -206,7 +206,7 @@ export function parse_llm_calls(document: vscode.TextDocument): llm_call[] {
 
     if (classification && classification.role === "consumer") {
       const isLlm = classification.category === "llm";
-      if (isLlm && !hasLlmCallSite(unit.body, classification.provider)) {
+      if (isLlm && !hasLlmCallSite(unit.body, classification.provider, documentUri)) {
         continue;
       }
       const model = isLlm ? extractModelFromCode(unit.body) : null;

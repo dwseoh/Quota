@@ -52,6 +52,7 @@ export function bundleContext(unit: CodeUnit): ContextBundle {
   return {
     code: unit.body,
     imports: unit.dependencies.join('\n'),
+    manifestPackages: unit.manifestPackages,
     location: unit.location,
   };
 }
