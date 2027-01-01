@@ -64,6 +64,9 @@ suite('provider detection by language', () => {
         ['go anthropic', {
             'main.go': goFile('import "github.com/anthropics/anthropic-sdk-go"', 'client.Messages.New(ctx, params)')
         }, ['anthropic']],
+        ['go aliased import', {
+            'main.go': goFile('import ai "github.com/openai/openai-go"', 'client.Chat.Completions.New(ctx, params)')
+        }, ['openai']],
         ['go call split across lines', {
             'main.go': goFile('import "github.com/openai/openai-go"', 'client.Chat.\n\t\tCompletions.\n\t\tNew(ctx, params)')
         }, ['openai']],
