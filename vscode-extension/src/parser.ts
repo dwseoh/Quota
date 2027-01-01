@@ -67,37 +67,46 @@ export async function indexWorkspace(
     const currentHashes = createHashMap(files);
     const modifiedFilePaths = getModifiedFiles(currentHashes, previousHashes);
 
-    // Parse modified files
-    const allUnits: CodeUnit[] = previousGraph?.units || [];
+    const currentPaths = new Set(files.map((file) => file.path));
+    const modifiedPaths = new Set(modifiedFilePaths);
+    const unchangedUnits: CodeUnit[] = [];
     const allClassifications: Record<string, ApiClassification> =
       previousGraph?.classifications || {};
 
-    // Collect all new units first
-    const newUnitsToClassify: { unit: CodeUnit; bundle: ContextBundle }[] = [];
-
-    for (const filePath of modifiedFilePaths) {
-      const unitsFromOtherFiles = allUnits.filter(
-        (u) => u.location.fileUri !== filePath,
-      );
-
-      // Parse and add new units
-      const newUnits = await parseFile(filePath);
-
-      // Replace allUnits with units from other files + new units from this file
-      allUnits.length = 0; // Clear array
-      allUnits.push(...unitsFromOtherFiles, ...newUnits);
-
-      // Remove old classifications for units from this file
-      for (const unitId in allClassifications) {
-        if (unitId.includes(path.basename(filePath))) {
-          delete allClassifications[unitId];
-        }
+    // unit ids hold only the file's base name, so files in different folders can
+    // share one. drop every id a deleted or modified file used, then reclassify
+    // the unchanged units left without an entry
+    for (const unit of previousGraph?.units || []) {
+      const filePath = unit.location.fileUri;
+      if (currentPaths.has(filePath) && !modifiedPaths.has(filePath)) {
+        unchangedUnits.push(unit);
+      } else {
+        delete allClassifications[unit.id];
       }
+    }
 
-      // Prepare units for batch classification
-      for (const unit of newUnits) {
-        const bundle = bundleContext(unit);
-        newUnitsToClassify.push({ unit, bundle });
+    const newUnits: CodeUnit[] = [];
+    for (const filePath of modifiedFilePaths) {
+      newUnits.push(...(await parseFile(filePath)));
+    }
+    const allUnits = [...unchangedUnits, ...newUnits];
+
+    // new units go first and win a shared id, since gemini refines only the first few
+    const newIds = new Set(newUnits.map((u) => u.id));
+    const unitsToClassify = [
+      ...newUnits,
+      ...unchangedUnits.filter(
+        (u) => !allClassifications[u.id] && !newIds.has(u.id),
+      ),
+    ];
+    const newUnitsToClassify: { unit: CodeUnit; bundle: ContextBundle }[] =
+      unitsToClassify.map((unit) => ({ unit, bundle: bundleContext(unit) }));
+
+    // a saved index can hold entries whose unit is already gone
+    const unitIds = new Set(allUnits.map((u) => u.id));
+    for (const unitId in allClassifications) {
+      if (!unitIds.has(unitId)) {
+        delete allClassifications[unitId];
       }
     }
 
