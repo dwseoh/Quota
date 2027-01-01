@@ -8,6 +8,8 @@ from langchain_google_genai import GoogleGenerativeAIEmbeddings
 from langchain_core.documents import Document
 from app.config import settings
 
+EMBEDDING_MODEL = "gemini-embedding-001"
+
 
 class RAGService:
     """Service for RAG functionality with vector search."""
@@ -19,7 +21,7 @@ class RAGService:
         
         # Initialize embeddings
         self.embeddings = GoogleGenerativeAIEmbeddings(
-            model="models/embedding-001",
+            model=EMBEDDING_MODEL,
             google_api_key=settings.gemini_api_key
         )
         
@@ -27,7 +29,8 @@ class RAGService:
         self.vector_store: Optional[FAISS] = None
         
         # Index persistence path
-        self.index_path = "faiss_index"
+        # one folder per model, since vectors from different models can't be compared
+        self.index_path = f"faiss_index/{EMBEDDING_MODEL}"
         
         # Build knowledge base
         self._build_knowledge_base()
