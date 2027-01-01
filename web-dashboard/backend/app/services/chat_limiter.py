@@ -1,14 +1,17 @@
 """Hourly limit on chat requests per visitor."""
 
+import asyncio
 from datetime import datetime, timedelta, timezone
 from ipaddress import ip_address, ip_network
 
 from fastapi import HTTPException, Request
+from pymongo.errors import PyMongoError
 
 from app.config import settings
 from app.db.mongodb import get_chat_visitors_collection
 
 WINDOW = timedelta(hours=1)
+DATABASE_TIMEOUT_SECONDS = 5
 _index_created = False
 
 
@@ -26,14 +29,13 @@ def get_visitor(request: Request) -> str:
     return str(ip_network((ip, 64), strict=False)) if ip.version == 6 else str(ip)
 
 
-async def enforce_chat_limit(request: Request) -> None:
+async def count_request(visitor: str) -> bool:
     global _index_created
     collection = get_chat_visitors_collection()
     if not _index_created:
         await collection.create_index("at", expireAfterSeconds=int(WINDOW.total_seconds()))
         _index_created = True
 
-    visitor = get_visitor(request)
     now = datetime.now(timezone.utc)
     limit = settings.chat_limit_per_hour
     await collection.update_one({"_id": visitor}, {"$set": {"at": now}}, upsert=True)
@@ -48,5 +50,15 @@ async def enforce_chat_limit(request: Request) -> None:
         },
         {"$push": {"times": {"$each": [now], "$slice": -limit}}},
     )
-    if counted.matched_count == 0:
+    return counted.matched_count == 1
+
+
+async def enforce_chat_limit(request: Request) -> None:
+    try:
+        async with asyncio.timeout(DATABASE_TIMEOUT_SECONDS):
+            allowed = await count_request(get_visitor(request))
+    except (PyMongoError, TimeoutError):
+        # refusing is safer than chatting without a limit
+        raise HTTPException(status_code=503, detail="Chat is unavailable right now.")
+    if not allowed:
         raise HTTPException(status_code=429, detail="Chat limit reached. Try again later.")

@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from fastapi.testclient import TestClient
 from mongomock_motor import AsyncMongoMockClient
+from pymongo.errors import ServerSelectionTimeoutError
 
 from app.config import Settings, settings
 from app.main import app
@@ -71,6 +72,14 @@ def test_requests_older_than_an_hour_do_not_count(collection):
     times = [now - timedelta(minutes=61), now - timedelta(minutes=59)]
     asyncio.run(collection.insert_one({"_id": "1.1.1.1", "at": now, "times": times}))
     assert [send(), send()] == [200, 429]
+
+
+def test_chat_is_refused_when_the_database_is_down(collection, monkeypatch):
+    async def fail(*args, **kwargs):
+        raise ServerSelectionTimeoutError()
+
+    monkeypatch.setattr(chat_limiter, "count_request", fail)
+    assert send() == 503
 
 
 def test_limit_comes_from_the_environment(monkeypatch):
