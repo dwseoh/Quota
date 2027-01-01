@@ -67,6 +67,11 @@ def test_ipv6_addresses_on_one_connection_share_a_limit(collection):
     assert [send(f"2001:db8::{n}") for n in range(1, 4)] == [200, 200, 429]
 
 
+def test_ipv4_addresses_written_as_ipv6_stay_separate(collection):
+    assert [send("::ffff:1.1.1.1"), send("1.1.1.1"), send("1.1.1.1")] == [200, 200, 429]
+    assert send("::ffff:2.2.2.2") == 200
+
+
 def test_requests_older_than_an_hour_do_not_count(collection):
     now = datetime.now(timezone.utc)
     times = [now - timedelta(minutes=61), now - timedelta(minutes=59)]

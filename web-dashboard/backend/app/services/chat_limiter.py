@@ -25,6 +25,8 @@ def get_visitor(request: Request) -> str:
         ip = ip_address(address)
     except ValueError:
         return address
+    if ip.version == 6 and ip.ipv4_mapped:
+        return str(ip.ipv4_mapped)
     # one IPv6 connection can use any address in its /64
     return str(ip_network((ip, 64), strict=False)) if ip.version == 6 else str(ip)
 
