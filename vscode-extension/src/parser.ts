@@ -18,6 +18,7 @@ import {
   initializeGemini,
   batchClassifyApis,
   getGenAI,
+  warnIfGeminiKeyMissing,
 } from "./intelligence.js";
 import { hasLlmCallSite } from "./data/provider_registry";
 import {
@@ -60,6 +61,19 @@ export async function indexWorkspace(
   rootPath: string,
   onGeminiRefinementComplete?: () => void,
 ): Promise<CodespaceGraph> {
+  const config = vscode.workspace.getConfiguration("quota");
+  const maxUnits = Math.max(
+    0,
+    Math.min(500, config.get<number>("enhancedAiMaxUnits", 40)),
+  );
+  const useGemini =
+    config.get<boolean>("enhancedAiClassification", false) && maxUnits > 0;
+  if (useGemini) {
+    warnIfGeminiKeyMissing((message) => {
+      void vscode.window.showWarningMessage(message);
+    });
+  }
+
   try {
     const previousGraph = await loadIndex(rootPath);
     const previousHashes = await loadFileHashes(rootPath);
@@ -119,14 +133,7 @@ export async function indexWorkspace(
           quickClassifications[i];
       }
 
-      const config = vscode.workspace.getConfiguration("quota");
-      const enhancedAi = config.get<boolean>("enhancedAiClassification", false);
-      const maxUnits = Math.max(
-        0,
-        Math.min(500, config.get<number>("enhancedAiMaxUnits", 40)),
-      );
-
-      if (enhancedAi && maxUnits > 0 && getGenAI()) {
+      if (useGemini && getGenAI()) {
         const ambiguousIndices: number[] = [];
         for (let i = 0; i < quickClassifications.length; i++) {
           if (needsLlmFallback(quickClassifications[i])) {

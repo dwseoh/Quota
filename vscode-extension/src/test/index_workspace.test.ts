@@ -26,7 +26,7 @@ suite('indexWorkspace', () => {
 
     setup(async () => {
         root = fs.mkdtempSync(path.join(os.tmpdir(), 'quota-index-'));
-        await initializeParser(root);
+        await initializeParser(root, 'unused');
     });
 
     teardown(() => fs.rmSync(root, { recursive: true, force: true }));
