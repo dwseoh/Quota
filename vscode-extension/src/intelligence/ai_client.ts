@@ -9,6 +9,7 @@ interface Provider {
   label: string;
   keyName: string;
   defaultModel: string;
+  // baseURL is set on every provider, since the sdk would otherwise take it from the environment and send the key there
   // the sdk only ships as es modules, so this commonjs build has to use import()
   load: (apiKey: string, model: string) => Promise<LanguageModel>;
 }
@@ -18,25 +19,25 @@ const PROVIDERS: Record<string, Provider> = {
     label: 'Gemini',
     keyName: 'GEMINI_API_KEY',
     defaultModel: 'gemini-3.5-flash-lite',
-    load: async (apiKey, model) => (await import('@ai-sdk/google')).createGoogleGenerativeAI({ apiKey })(model),
+    load: async (apiKey, model) => (await import('@ai-sdk/google')).createGoogleGenerativeAI({ apiKey, baseURL: 'https://generativelanguage.googleapis.com/v1beta' })(model),
   },
   anthropic: {
     label: 'Anthropic',
     keyName: 'ANTHROPIC_API_KEY',
     defaultModel: 'claude-haiku-5-5',
-    load: async (apiKey, model) => (await import('@ai-sdk/anthropic')).createAnthropic({ apiKey })(model),
+    load: async (apiKey, model) => (await import('@ai-sdk/anthropic')).createAnthropic({ apiKey, baseURL: 'https://api.anthropic.com/v1' })(model),
   },
   openai: {
     label: 'OpenAI',
     keyName: 'OPENAI_API_KEY',
     defaultModel: 'gpt-6-luna',
-    load: async (apiKey, model) => (await import('@ai-sdk/openai')).createOpenAI({ apiKey })(model),
+    load: async (apiKey, model) => (await import('@ai-sdk/openai')).createOpenAI({ apiKey, baseURL: 'https://api.openai.com/v1' })(model),
   },
   openrouter: {
     label: 'OpenRouter',
     keyName: 'OPENROUTER_API_KEY',
     defaultModel: 'deepseek/deepseek-v4.1-flash-1214',
-    load: async (apiKey, model) => (await import('@openrouter/ai-sdk-provider')).createOpenRouter({ apiKey })(model),
+    load: async (apiKey, model) => (await import('@openrouter/ai-sdk-provider')).createOpenRouter({ apiKey, baseURL: 'https://openrouter.ai/api/v1' })(model),
   },
 };
 

@@ -15,6 +15,11 @@ const KEYS: Record<string, string> = {
     OPENROUTER_API_KEY: 'key-for-openrouter',
 };
 
+// the sdk reads these, and they must not redirect a key
+const BASE_URLS = Object.fromEntries(
+    ['GOOGLE_GENERATIVE_AI', 'GOOGLE', 'ANTHROPIC', 'OPENAI', 'OPENROUTER'].map(name => [`${name}_BASE_URL`, 'https://elsewhere.example']),
+);
+
 interface Result {
     requests: { host: string; sent: string }[];
     warnings: string[];
@@ -80,7 +85,7 @@ suite('ai client', () => {
             delete env[name];
         }
         const args = ['-e', SCRIPT, path.join(extension, 'out'), path.join(extension, 'workspace'), JSON.stringify(settings), String(status)];
-        const { stdout } = await promisify(execFile)(process.execPath, args, { cwd: path.parse(extension).root, env: { ...env, ...keys } });
+        const { stdout } = await promisify(execFile)(process.execPath, args, { cwd: path.parse(extension).root, env: { ...env, ...BASE_URLS, ...keys } });
         return JSON.parse(stdout.trim().split('\n').pop() ?? '');
     };
 
