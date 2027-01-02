@@ -24,6 +24,7 @@ interface Result {
     requests: { host: string; sent: string; canTimeOut: boolean }[];
     warnings: string[];
     providers: string[];
+    keyInEnv: boolean;
 }
 
 // an http status, the text of a successful reply, or the whole body of one
@@ -69,7 +70,7 @@ const { initializeParser, indexWorkspace } = require(out + '/parser.js');
         graph = await indexWorkspace(workspace);
     }
     const providers = Object.values(graph.classifications).map(c => c.provider);
-    process.stdout.write('\\n' + JSON.stringify({ requests, warnings, providers }));
+    process.stdout.write('\\n' + JSON.stringify({ requests, warnings, providers, keyInEnv: 'GEMINI_API_KEY' in process.env }));
 })();
 `;
 
@@ -158,9 +159,10 @@ suite('ai client', () => {
 
     test('gemini is the default, with its key read from the extension folder', async () => {
         fs.writeFileSync(path.join(extension, '.env'), 'GEMINI_API_KEY=key-from-file\n');
-        const { requests, warnings } = await scan({ enhancedAiClassification: true }, {});
+        const { requests, warnings, keyInEnv } = await scan({ enhancedAiClassification: true }, {});
         assert.strictEqual(requests[0].host, 'generativelanguage.googleapis.com');
         assert.ok(requests[0].sent.includes('key-from-file'));
+        assert.strictEqual(keyInEnv, false, 'child processes would inherit the key');
         assert.deepStrictEqual(warnings, []);
     });
 
