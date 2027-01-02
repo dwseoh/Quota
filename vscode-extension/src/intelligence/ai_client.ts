@@ -112,5 +112,9 @@ export function createAskAi(
 
 function httpStatus(error: unknown): number | undefined {
   const { statusCode, lastError } = error as { statusCode?: number; lastError?: unknown };
-  return statusCode ?? (lastError ? httpStatus(lastError) : undefined);
+  if (lastError) {
+    return httpStatus(lastError);
+  }
+  // openrouter can report a failure inside a 200 reply
+  return statusCode && statusCode >= 400 ? statusCode : undefined;
 }

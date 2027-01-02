@@ -26,8 +26,8 @@ interface Result {
     providers: string[];
 }
 
-// an http status, or the text of a successful reply
-type Outcome = number | string;
+// an http status, the text of a successful reply, or the whole body of one
+type Outcome = number | string | { body: object };
 
 // scans a workspace twice, with a changed file the second time, and replaces the network with canned replies
 const SCRIPT = `
@@ -55,9 +55,9 @@ globalThis.fetch = async (url, init) => {
     const host = new URL(url).host;
     requests.push({ host, sent, canTimeOut: init.signal instanceof AbortSignal });
     const outcome = outcomes[requests.length - 1];
-    const status = typeof outcome === 'string' ? 200 : outcome;
-    const body = status === 200 ? replies(outcome === 200 ? goodText : outcome)[host] : { error: { message: 'rejected ' + sent } };
-    return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+    const status = typeof outcome === 'number' ? outcome : 200;
+    const body = outcome.body ? outcome.body : status === 200 ? replies(outcome === 200 ? goodText : outcome)[host] : { error: { message: 'rejected ' + sent } };
+    return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'retry-after-ms': '1' } });
 };
 
 const { initializeParser, indexWorkspace } = require(out + '/parser.js');
@@ -142,6 +142,19 @@ suite('ai client', () => {
             assert.ok(warnings[0].includes('not with a usable answer'), warnings[0]);
         });
     }
+
+    test('shows the status after the retries run out', async () => {
+        const { warnings } = await scan({ enhancedAiClassification: true }, KEYS, Array(6).fill(429));
+        assert.strictEqual(warnings.length, 1);
+        assert.ok(warnings[0].includes('(HTTP 429)'), warnings[0]);
+    });
+
+    test('an error inside a successful openrouter reply is not shown as http 200', async () => {
+        const failure = { body: { error: { code: 402, message: 'Insufficient credits' } } };
+        const { warnings } = await scan({ enhancedAiClassification: true, aiProvider: 'openrouter' }, KEYS, [failure, failure]);
+        assert.strictEqual(warnings.length, 1);
+        assert.ok(warnings[0].includes('the OpenRouter request failed. Check'), warnings[0]);
+    });
 
     test('gemini is the default, with its key read from the extension folder', async () => {
         fs.writeFileSync(path.join(extension, '.env'), 'GEMINI_API_KEY=key-from-file\n');
