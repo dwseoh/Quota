@@ -118,4 +118,10 @@ def run():
 
         assert.deepStrictEqual(callFiles(await indexWorkspace(root), root), ['keep.py']);
     });
+
+    test('only exports that name a package count as imports', async () => {
+        write('app.ts', `export * from 'openai';\nexport const KEY = 'secret';\nexport function run() { return KEY; }\n`);
+        const { units } = await indexWorkspace(root);
+        assert.deepStrictEqual(units.map(u => u.dependencies), [[`export * from 'openai';`]]);
+    });
 });

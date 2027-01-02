@@ -49,7 +49,7 @@ export function extractImports(content: string, ext: string): string[] {
         imports.push(trimmed);
       }
     } else {
-      if (trimmed.startsWith('import ') || trimmed.startsWith('export ') || trimmed.includes('require(')) {
+      if (trimmed.startsWith('import ') || /^export\b.*\bfrom\s*['"]/.test(trimmed) || trimmed.includes('require(')) {
         imports.push(trimmed);
       }
     }

@@ -69,16 +69,17 @@ export function classifyQuick(bundles: ContextBundle[]): ApiClassification[] {
   return bundles.map(bundle => detectProvidersQuick(bundle) ?? { ...UNKNOWN });
 }
 
-export async function classifyWithAi(bundles: ContextBundle[], askAi: AskAi): Promise<ApiClassification[]> {
+/** Returns null when the request failed, so no model has looked at the code. */
+export async function classifyWithAi(bundles: ContextBundle[], askAi: AskAi): Promise<ApiClassification[] | null> {
   const allPatterns = bundles.map((bundle, idx) => ({
     index: idx,
     patterns: extractApiPatterns(bundle)
   }));
-  const results = await askAi(
+  return askAi.ask(
     buildBatchClassificationPrompt(allPatterns),
-    reply => parseBatchResponse(reply, bundles.length)
+    reply => parseBatchResponse(reply, bundles.length),
+    bundles.map(() => ({ ...UNKNOWN }))
   );
-  return results ?? bundles.map(() => ({ ...UNKNOWN }));
 }
 
 function buildBatchClassificationPrompt(
