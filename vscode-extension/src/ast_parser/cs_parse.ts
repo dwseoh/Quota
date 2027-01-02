@@ -5,8 +5,6 @@ import { CodeUnit } from '../types';
 import { extractImports } from './imports';
 import { initTreeSitter } from './treesitter_runtime';
 
-const CSHARP_WASM = path.join(__dirname, '../../wasm/tree-sitter-csharp.wasm');
-
 let parser: Parser | null = null;
 let initPromise: Promise<void> | null = null;
 
@@ -16,7 +14,7 @@ async function initParser(): Promise<void> {
 
   initPromise = (async () => {
     await initTreeSitter();
-    const CSharp = await Language.load(CSHARP_WASM);
+    const CSharp = await Language.load(require.resolve('tree-sitter-c-sharp/tree-sitter-c_sharp.wasm'));
     parser = new Parser();
     parser.setLanguage(CSharp);
   })();
