@@ -33,7 +33,7 @@ Real-time cost tracking and optimization directly in your editor.
 - **Optimization Suggestions**: Auto-detects inefficient patterns and suggests methods (e.g. caching, batch processing, change cloud provider, etc.)
 - **One-Click Fixes**: Auto-detects inefficient patterns and suggests cheaper alternatives.
 - **Budget Alerts**: Live dashboard projects monthly burn rates and alerts you before reaching thresholds.
-- **Smart Analysis**: Uses AST parsing and Gemini AI to classify and price resource usage.
+- **Smart Analysis**: Uses AST parsing, plus an optional AI model (Gemini, Anthropic, OpenAI or OpenRouter), to classify and price resource usage.
 
 ### Web Dashboard
 

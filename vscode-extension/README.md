@@ -1,6 +1,6 @@
 # quota vscode extension
 
-this is the vscode extension for tracking api costs. it parses your code, finds calls to paid apis from your imports, and prices them. gemini can help with the unclear ones, but it's off by default.
+this is the vscode extension for tracking api costs. it parses your code, finds calls to paid apis from your imports, and prices them. an ai model can help with the unclear ones, but it's off by default.
 
 ## setup
 
@@ -11,12 +11,23 @@ this is the vscode extension for tracking api costs. it parses your code, finds 
 
 python 3 and go need to be on your path to fully parse python and go files. without them, a simpler regex parser is used.
 
-to use gemini, `cp ../.env.example .env`, add your `GEMINI_API_KEY`, and turn on `quota.enhancedAiClassification` in settings.
+## ai classification
+
+to use it, `cp ../.env.example .env`, add the key for your provider, and turn on `quota.enhancedAiClassification` in settings. then pick the provider with `quota.aiProvider`:
+
+| `quota.aiProvider` | key | default model |
+| --- | --- | --- |
+| `gemini` (default) | `GEMINI_API_KEY` | `gemini-3.5-flash-lite` |
+| `anthropic` | `ANTHROPIC_API_KEY` | `claude-haiku-5-5` |
+| `openai` | `OPENAI_API_KEY` | `gpt-6-luna` |
+| `openrouter` | `OPENROUTER_API_KEY` | `deepseek/deepseek-v4.1-flash-1214` |
+
+set `quota.aiModel` to use another model from that provider. quota sends it the imports, api calls and keywords of the unclear code, not whole files. calls include their arguments, so a password written inside one is sent too.
 
 ## how it works
 
 - **parser** (`src/parser.ts`, `src/ast_parser/`): pulls out functions and calls using ast.
-- **classifier** (`src/intelligence.ts`): matches imports to paid providers (openai, stripe, etc). if gemini is on, it checks the code that no import explains.
+- **classifier** (`src/intelligence.ts`): matches imports to paid providers (openai, stripe, etc). if ai classification is on, a model checks the code that no import explains.
 - **codelens** (`src/codelens_provider.ts`): shows the price tag right above the code.
 - **sidebar** (`src/treeview_provider.ts`): math for the total cost and scale projections.
 

@@ -15,10 +15,10 @@ import {
 import { scanWorkspace, createHashMap, getModifiedFiles } from "./scanner";
 import { parseFile, bundleContext } from "./ast_parser";
 import {
-  initializeGemini,
-  batchClassifyApis,
-  getGenAI,
-  warnIfGeminiKeyMissing,
+  classifyQuick,
+  classifyWithAi,
+  createAskAi,
+  type AskAi,
 } from "./intelligence.js";
 import { hasLlmCallSite } from "./data/provider_registry";
 import {
@@ -38,14 +38,9 @@ let cachedGraph: CodespaceGraph | null = null;
 /**
  * Initialize the parser system
  * @param workspaceRoot - workspace root path
- * @param apiKey - optional Gemini API key
  */
-export async function initializeParser(
-  workspaceRoot: string,
-  apiKey?: string,
-): Promise<void> {
+export async function initializeParser(workspaceRoot: string): Promise<void> {
   await initializeStore(workspaceRoot);
-  initializeGemini(apiKey);
 }
 
 /**
@@ -54,25 +49,27 @@ export async function initializeParser(
  * @returns complete codespace graph
  */
 /**
- * @param onGeminiRefinementComplete when set, gemini fallback runs async after quick index is saved (fast ui).
- *   when omitted, gemini fallback is awaited so the returned graph includes llm refinements (e.g. analyzeWorkspace).
+ * @param onAiRefinementComplete when set, ai fallback runs async after quick index is saved (fast ui).
+ *   when omitted, ai fallback is awaited so the returned graph includes llm refinements (e.g. analyzeWorkspace).
  */
 export async function indexWorkspace(
   rootPath: string,
-  onGeminiRefinementComplete?: () => void,
+  onAiRefinementComplete?: () => void,
 ): Promise<CodespaceGraph> {
   const config = vscode.workspace.getConfiguration("quota");
   const maxUnits = Math.max(
     0,
     Math.min(500, config.get<number>("enhancedAiMaxUnits", 40)),
   );
-  const useGemini =
+  const useAi =
     config.get<boolean>("enhancedAiClassification", false) && maxUnits > 0;
-  if (useGemini) {
-    warnIfGeminiKeyMissing((message) => {
-      void vscode.window.showWarningMessage(message);
-    });
-  }
+  const askAi = useAi
+    ? createAskAi(
+        config.get<string>("aiProvider", "gemini"),
+        config.get<string>("aiModel", ""),
+        (message) => void vscode.window.showWarningMessage(message),
+      )
+    : null;
 
   try {
     const previousGraph = await loadIndex(rootPath);
@@ -105,7 +102,7 @@ export async function indexWorkspace(
     }
     const allUnits = [...unchangedUnits, ...newUnits];
 
-    // new units go first and win a shared id, since gemini refines only the first few
+    // new units go first and win a shared id, since the ai refines only the first few
     const newIds = new Set(newUnits.map((u) => u.id));
     const unitsToClassify = [
       ...newUnits,
@@ -124,16 +121,16 @@ export async function indexWorkspace(
       }
     }
 
-    // quick classify new units, then optional gemini fallback (batched, capped)
+    // quick classify new units, then optional ai fallback (batched, capped)
     if (newUnitsToClassify.length > 0) {
       const bundles = newUnitsToClassify.map((item) => item.bundle);
-      const quickClassifications = await batchClassifyApis(bundles, true);
+      const quickClassifications = classifyQuick(bundles);
       for (let i = 0; i < newUnitsToClassify.length; i++) {
         allClassifications[newUnitsToClassify[i].unit.id] =
           quickClassifications[i];
       }
 
-      if (useGemini && getGenAI()) {
+      if (askAi) {
         const ambiguousIndices: number[] = [];
         for (let i = 0; i < quickClassifications.length; i++) {
           if (needsLlmFallback(quickClassifications[i])) {
@@ -142,18 +139,18 @@ export async function indexWorkspace(
         }
         const capped = ambiguousIndices.slice(0, maxUnits);
         if (capped.length > 0) {
-          if (onGeminiRefinementComplete) {
-            void runGeminiRefinementAsync(
+          if (onAiRefinementComplete) {
+            void runAiRefinementAsync(
               rootPath,
               newUnitsToClassify,
               capped,
               quickClassifications,
-              batchClassifyApis,
-              onGeminiRefinementComplete,
+              askAi,
+              onAiRefinementComplete,
             );
           } else {
             const bundlesForLlm = capped.map((i) => bundles[i]);
-            const llmResults = await batchClassifyApis(bundlesForLlm, false);
+            const llmResults = await classifyWithAi(bundlesForLlm, askAi);
             applyLlmRefinement(
               capped,
               llmResults,
@@ -345,22 +342,19 @@ function applyLlmRefinement(
   }
 }
 
-async function runGeminiRefinementAsync(
+async function runAiRefinementAsync(
   rootPath: string,
   newUnitsToClassify: { unit: CodeUnit; bundle: ContextBundle }[],
   cappedIndices: number[],
   quickClassifications: ApiClassification[],
-  batchClassifyApisFn: (
-    bundles: ContextBundle[],
-    useQuickDetection: boolean,
-  ) => Promise<ApiClassification[]>,
+  askAi: AskAi,
   onComplete?: () => void,
 ): Promise<void> {
   try {
     const bundlesForLlm = cappedIndices.map(
       (i) => newUnitsToClassify[i].bundle,
     );
-    const llmResults = await batchClassifyApisFn(bundlesForLlm, false);
+    const llmResults = await classifyWithAi(bundlesForLlm, askAi);
     const g = getCachedGraph();
     if (!g) {
       onComplete?.();
@@ -377,7 +371,7 @@ async function runGeminiRefinementAsync(
     await saveIndex(rootPath, g);
     cachedGraph = g;
   } catch (e) {
-    console.warn("quota: gemini refinement failed", e);
+    console.warn("quota: ai refinement failed", e);
   } finally {
     onComplete?.();
   }
@@ -393,7 +387,6 @@ async function runGeminiRefinementAsync(
  * @example
  * ```typescript
  * const results = await analyzeWorkspace('/path/to/workspace', {
- *   useGemini: true,
  *   scope: 'src/',
  *   forceClean: false,
  *   onProgress: (message) => console.log(message)
@@ -406,10 +399,8 @@ async function runGeminiRefinementAsync(
 export async function analyzeWorkspace(
   workspaceRoot: string,
   options: {
-    useGemini?: boolean; // Use Gemini classification (default: true for quick detection)
     scope?: string; // Limit to specific directory
     forceClean?: boolean; // Remove existing index
-    geminiApiKey?: string; // Gemini API key (optional, reads from env)
     onProgress?: (message: string) => void; // Progress callback
   } = {},
 ): Promise<{
@@ -450,7 +441,7 @@ export async function analyzeWorkspace(
 
     // Initialize parser
     progress("Initializing parser...");
-    await initializeParser(workspaceRoot, options.geminiApiKey);
+    await initializeParser(workspaceRoot);
     progress("Parser initialized");
 
     // Index workspace
