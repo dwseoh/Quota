@@ -29,7 +29,8 @@ interface Result {
 // scans a workspace twice, with a changed file the second time, and replaces the network with canned replies
 const SCRIPT = `
 const fs = require('fs');
-const [out, workspace, settingsJson, status] = process.argv.slice(1);
+const [out, workspace, settingsJson, statusesJson] = process.argv.slice(1);
+const statuses = JSON.parse(statusesJson);
 const settings = JSON.parse(settingsJson);
 require(out + '/test/vscode_stub.js');
 const vscode = require('vscode');
@@ -50,8 +51,9 @@ globalThis.fetch = async (url, init) => {
     const sent = JSON.stringify([String(url), ...new Headers(init.headers), init.body]);
     const host = new URL(url).host;
     requests.push({ host, sent, canTimeOut: init.signal instanceof AbortSignal });
-    const body = status === '200' ? replies[host] : { error: { message: 'rejected ' + sent } };
-    return new Response(JSON.stringify(body), { status: Number(status), headers: { 'content-type': 'application/json' } });
+    const status = statuses[requests.length - 1];
+    const body = status === 200 ? replies[host] : { error: { message: 'rejected ' + sent } };
+    return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 };
 
 const { initializeParser, indexWorkspace } = require(out + '/parser.js');
@@ -79,12 +81,12 @@ suite('ai client', () => {
     });
     teardown(() => { fs.rmSync(extension, { recursive: true, force: true }); });
 
-    const scan = async (settings: object, keys: Record<string, string>, status = 200): Promise<Result> => {
+    const scan = async (settings: object, keys: Record<string, string>, statuses = [200, 200]): Promise<Result> => {
         const env: NodeJS.ProcessEnv = { ...process.env, ELECTRON_RUN_AS_NODE: '1' };
         for (const name of Object.keys(KEYS)) {
             delete env[name];
         }
-        const args = ['-e', SCRIPT, path.join(extension, 'out'), path.join(extension, 'workspace'), JSON.stringify(settings), String(status)];
+        const args = ['-e', SCRIPT, path.join(extension, 'out'), path.join(extension, 'workspace'), JSON.stringify(settings), JSON.stringify(statuses)];
         const { stdout } = await promisify(execFile)(process.execPath, args, { cwd: path.parse(extension).root, env: { ...env, ...BASE_URLS, ...keys } });
         return JSON.parse(stdout.trim().split('\n').pop() ?? '');
     };
@@ -117,8 +119,8 @@ suite('ai client', () => {
             assert.ok(result.warnings[0].includes(`Add ${key} to ${path.join(extension, '.env')}`), result.warnings[0]);
         });
 
-        test(`${provider} warns once about a rejected key and never shows it`, async () => {
-            const result = await scan({ enhancedAiClassification: true, aiProvider: provider }, KEYS, 401);
+        test(`${provider} warns once about failed requests and never shows it`, async () => {
+            const result = await scan({ enhancedAiClassification: true, aiProvider: provider }, KEYS, [401, 400]);
             assert.strictEqual(result.requests.length, 2);
             assert.strictEqual(result.warnings.length, 1);
             assert.ok(result.warnings[0].includes(`(HTTP 401). Check ${key}`), result.warnings[0]);

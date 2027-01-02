@@ -54,15 +54,16 @@ export function createAskAi(
   modelOverride: string,
   showWarning: (message: string) => void,
 ): AskAi | null {
-  const warnOnce = (message: string) => {
-    if (!shownWarnings.has(message)) {
-      shownWarnings.add(message);
+  const warnOnce = (kind: string, message: string) => {
+    const id = `${providerName} ${kind}`;
+    if (!shownWarnings.has(id)) {
+      shownWarnings.add(id);
       showWarning(message);
     }
   };
 
   if (!Object.hasOwn(PROVIDERS, providerName)) {
-    warnOnce(`Quota: "${providerName}" is not a supported AI provider. Set quota.aiProvider to ${Object.keys(PROVIDERS).join(', ')}.`);
+    warnOnce('unsupported', `Quota: "${providerName}" is not a supported AI provider. Set quota.aiProvider to ${Object.keys(PROVIDERS).join(', ')}.`);
     return null;
   }
   const { label, keyName, defaultModel, load } = PROVIDERS[providerName];
@@ -71,7 +72,7 @@ export function createAskAi(
   const envFile = dotenv.config({ path: ENV_FILE, processEnv: {}, quiet: true }).parsed;
   const apiKey = process.env[keyName] || envFile?.[keyName];
   if (!apiKey) {
-    warnOnce(`Quota: AI classification is on, but there is no ${label} key. Add ${keyName} to ${ENV_FILE}.`);
+    warnOnce('no key', `Quota: AI classification is on, but there is no ${label} key. Add ${keyName} to ${ENV_FILE}.`);
     return null;
   }
 
@@ -88,7 +89,7 @@ export function createAskAi(
     } catch (error) {
       // the provider's own message can repeat part of the key, so only the status is shown
       const status = httpStatus(error);
-      warnOnce(`Quota: the ${label} request failed${status ? ` (HTTP ${status})` : ''}. Check ${keyName} and the model "${model}".`);
+      warnOnce('failed', `Quota: the ${label} request failed${status ? ` (HTTP ${status})` : ''}. Check ${keyName} and the model "${model}".`);
       return null;
     }
   };
