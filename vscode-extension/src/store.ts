@@ -10,7 +10,7 @@ import { CodespaceGraph, FileNode } from './types';
 const ANALYTICS_DIR = '.delta-analytics-config';
 const INDEX_FILE = 'index.json';
 // rename this when detection changes, so files that haven't changed are scanned again
-const HASH_FILE = 'file-map-v3.hash';
+const HASH_FILE = 'file-map-v4.hash';
 
 /**
  * Initialize analytics storage directory

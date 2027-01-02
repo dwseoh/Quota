@@ -261,7 +261,7 @@ suite('ai client', () => {
 
     test('each scan sends at most quota.enhancedAiMaxUnits, new code first', async () => {
         const capped = { ...ON, enhancedAiMaxUnits: 1 };
-        const call = (name: string) => `export function ${name}() { return send_${name}("hi"); }`;
+        const call = (name: string) => `export function ${name}() { return client.send_${name}("hi"); }`;
         const { requests, requestsPerStep } = await runSteps(
             [
                 { settings: {}, files: { 'a.ts': call('old'), 'b.ts': call('older') } },
