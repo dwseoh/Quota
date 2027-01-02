@@ -41,7 +41,8 @@ const PROVIDERS: Record<string, Provider> = {
   },
 };
 
-const REQUEST_TIMEOUT_MS = 120_000;
+// long enough for 500 units, and below the 5 minutes after which node's fetch gives up by itself
+const REQUEST_TIMEOUT_MINUTES = 4;
 
 const shownWarnings = new Set<string>();
 
@@ -87,9 +88,13 @@ export function createAskAi(
         prompt,
         // openai keeps prompts by default, and they can hold secrets from the scanned code
         providerOptions: { openai: { store: false } },
-        abortSignal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        abortSignal: AbortSignal.timeout(REQUEST_TIMEOUT_MINUTES * 60_000),
       })).text;
     } catch (error) {
+      if ((error as Error).name === 'TimeoutError') {
+        warnOnce('failed', `Quota: ${label} took longer than ${REQUEST_TIMEOUT_MINUTES} minutes. Lower quota.enhancedAiMaxUnits or set a faster model in quota.aiModel.`);
+        return null;
+      }
       // the provider's own message can repeat part of the key, so only the status is shown
       const status = httpStatus(error);
       warnOnce('failed', `Quota: the ${label} request failed${status ? ` (HTTP ${status})` : ''}. Check ${keyName} and the model "${model}".`);
