@@ -1,0 +1,6 @@
+{
+  "ui": "tdd",
+  "timeout": 10000,
+  "require": "./out/test/vscode_stub.js",
+  "spec": "out/test/**/*.test.js"
+}
