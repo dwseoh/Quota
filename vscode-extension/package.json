@@ -35,10 +35,6 @@
         "icon": "$(refresh)"
       },
       {
-        "command": "quota.toggleMockData",
-        "title": "Toggle Mock Data (Testing)"
-      },
-      {
         "command": "quota.showCallDetails",
         "title": "Show Call Details"
       },
