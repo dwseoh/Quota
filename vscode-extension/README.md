@@ -22,7 +22,7 @@ to use it, `cp ../.env.example .env`, add the key for your provider, and turn on
 | `openai` | `OPENAI_API_KEY` | `gpt-6-luna` |
 | `openrouter` | `OPENROUTER_API_KEY` | `deepseek/deepseek-v4.1-flash-1214` |
 
-set `quota.aiModel` to use another model from that provider. quota sends it the imports, api calls and keywords of the unclear code, not whole files.
+set `quota.aiModel` to use another model from that provider. quota sends it the imports, api calls and keywords of the unclear code, not whole files. calls include their arguments, so a password written inside one is sent too.
 
 ## how it works
 
