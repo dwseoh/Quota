@@ -97,7 +97,9 @@ faiss_index/
 .eslintcache
 .stylelintcache
 CLAUDE.md
+CLAUDE.local.md
 AGENTS.md
+GEMINI.md
 plans/
 
 # --- parser cache ---
