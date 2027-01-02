@@ -154,7 +154,7 @@ suite('provider detection by language', () => {
             'a.ts': "import {\n  createClient,\n} from '@supabase/supabase-js';\nimport OpenAI from 'openai';\n\nfunction run() {\n  return client.chat.completions.create({ model: 'gpt-4o' });\n}\n"
         }, ['openai']],
         ['typescript keeps the first import when the call could be either', {
-            'a.ts': "import Stripe from 'stripe';\nimport { openai } from '@ai-sdk/openai';\n\nfunction pay() {\n  return stripe.customers.create({});\n}\n"
+            'a.ts': "import Stripe from 'stripe';\nimport { xai } from '@ai-sdk/xai';\n\nfunction pay() {\n  return stripe.customers.create({});\n}\n"
         }, ['stripe']]
     ];
 
