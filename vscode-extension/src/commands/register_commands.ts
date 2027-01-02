@@ -14,8 +14,8 @@ export interface RegisterCommandsDeps {
   tree_provider: cost_tree_provider;
   codelens_provider: cost_codelens_provider;
   refreshWorkspaceAnalysis: () => Promise<void>;
-  /** when gemini finishes async refinement after quick index */
-  onGeminiRefinementComplete?: () => void;
+  /** when the ai finishes async refinement after quick index */
+  onAiRefinementComplete?: () => void;
 }
 
 export function format_call_details(call: llm_call): string {
@@ -26,7 +26,7 @@ export function format_call_details(call: llm_call): string {
 }
 
 export function registerQuotaCommands(context: vscode.ExtensionContext, deps: RegisterCommandsDeps): void {
-  const { workspaceRoot, tree_provider, codelens_provider, refreshWorkspaceAnalysis, onGeminiRefinementComplete } = deps;
+  const { workspaceRoot, tree_provider, codelens_provider, refreshWorkspaceAnalysis, onAiRefinementComplete } = deps;
 
   context.subscriptions.push(
     vscode.commands.registerCommand(
@@ -90,7 +90,7 @@ export function registerQuotaCommands(context: vscode.ExtensionContext, deps: Re
           cancellable: false
         }, async () => {
           try {
-            await indexWorkspace(workspaceRoot, onGeminiRefinementComplete);
+            await indexWorkspace(workspaceRoot, onAiRefinementComplete);
             await refreshWorkspaceAnalysis();
             codelens_provider.refresh();
             tree_provider.refresh();

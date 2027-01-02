@@ -1,11 +1,11 @@
 /**
- * barrel — gemini client + classification api (import from here for stable paths)
+ * barrel — ai client + classification api (import from here for stable paths)
  */
 
-export { initializeGemini, getGenAI, warnIfGeminiKeyMissing } from './intelligence/gemini_client';
+export { createAskAi, type AskAi } from './intelligence/ai_client';
 export {
-  classifyApiUsage,
-  batchClassifyApis,
+  classifyQuick,
+  classifyWithAi,
   detectProvidersQuick,
   extractApiPatterns,
 } from './intelligence/classification';

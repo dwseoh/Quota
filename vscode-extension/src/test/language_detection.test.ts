@@ -45,7 +45,7 @@ async function detectProviders(files: Record<string, string>): Promise<string[]>
         for (const [name, content] of Object.entries(files)) {
             fs.writeFileSync(path.join(root, name), content);
         }
-        await initializeParser(root, 'unused');
+        await initializeParser(root);
         const calls = collectLlmCallsFromGraph(await indexWorkspace(root));
         return [...new Set(calls.map(c => c.provider))].sort();
     } finally {

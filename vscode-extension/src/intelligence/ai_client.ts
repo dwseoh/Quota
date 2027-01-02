@@ -1,0 +1,92 @@
+import type { LanguageModel } from 'ai' with { 'resolution-mode': 'import' };
+import * as dotenv from 'dotenv';
+import * as path from 'path';
+
+// the extension host's working directory depends on how the editor was started
+const ENV_FILE = path.join(__dirname, '../../.env');
+
+interface Provider {
+  label: string;
+  keyName: string;
+  defaultModel: string;
+  // the sdk only ships as es modules, so this commonjs build has to use import()
+  load: (apiKey: string, model: string) => Promise<LanguageModel>;
+}
+
+const PROVIDERS: Record<string, Provider> = {
+  gemini: {
+    label: 'Gemini',
+    keyName: 'GEMINI_API_KEY',
+    defaultModel: 'gemini-3.5-flash-lite',
+    load: async (apiKey, model) => (await import('@ai-sdk/google')).createGoogleGenerativeAI({ apiKey })(model),
+  },
+  anthropic: {
+    label: 'Anthropic',
+    keyName: 'ANTHROPIC_API_KEY',
+    defaultModel: 'claude-haiku-5-5',
+    load: async (apiKey, model) => (await import('@ai-sdk/anthropic')).createAnthropic({ apiKey })(model),
+  },
+  openai: {
+    label: 'OpenAI',
+    keyName: 'OPENAI_API_KEY',
+    defaultModel: 'gpt-6-luna',
+    load: async (apiKey, model) => (await import('@ai-sdk/openai')).createOpenAI({ apiKey })(model),
+  },
+  openrouter: {
+    label: 'OpenRouter',
+    keyName: 'OPENROUTER_API_KEY',
+    defaultModel: 'deepseek/deepseek-v4.1-flash-1214',
+    load: async (apiKey, model) => (await import('@openrouter/ai-sdk-provider')).createOpenRouter({ apiKey })(model),
+  },
+};
+
+const shownWarnings = new Set<string>();
+
+/** Sends a prompt to the chosen provider. Resolves to null, after warning the user, when the request fails. */
+export type AskAi = (prompt: string) => Promise<string | null>;
+
+/** Returns null, after warning the user, when the provider is unknown or has no key. */
+export function createAskAi(
+  providerName: string,
+  modelOverride: string,
+  showWarning: (message: string) => void,
+): AskAi | null {
+  const warnOnce = (message: string) => {
+    if (!shownWarnings.has(message)) {
+      shownWarnings.add(message);
+      showWarning(message);
+    }
+  };
+
+  if (!Object.hasOwn(PROVIDERS, providerName)) {
+    warnOnce(`Quota: "${providerName}" is not a supported AI provider. Set quota.aiProvider to ${Object.keys(PROVIDERS).join(', ')}.`);
+    return null;
+  }
+  const { label, keyName, defaultModel, load } = PROVIDERS[providerName];
+
+  // an empty processEnv keeps keys out of the child processes that parse python and go
+  const envFile = dotenv.config({ path: ENV_FILE, processEnv: {}, quiet: true }).parsed;
+  const apiKey = process.env[keyName] || envFile?.[keyName];
+  if (!apiKey) {
+    warnOnce(`Quota: AI classification is on, but there is no ${label} key. Add ${keyName} to ${ENV_FILE}.`);
+    return null;
+  }
+
+  const model = modelOverride.trim() || defaultModel;
+  return async (prompt) => {
+    try {
+      const { generateText } = await import('ai');
+      return (await generateText({ model: await load(apiKey, model), prompt })).text;
+    } catch (error) {
+      // the provider's own message can repeat part of the key, so only the status is shown
+      const status = httpStatus(error);
+      warnOnce(`Quota: the ${label} request failed${status ? ` (HTTP ${status})` : ''}. Check ${keyName} and the model "${model}".`);
+      return null;
+    }
+  };
+}
+
+function httpStatus(error: unknown): number | undefined {
+  const { statusCode, lastError } = error as { statusCode?: number; lastError?: unknown };
+  return statusCode ?? (lastError ? httpStatus(lastError) : undefined);
+}

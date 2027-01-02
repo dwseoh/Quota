@@ -64,7 +64,7 @@ export function activate(context: vscode.ExtensionContext) {
       },
     });
 
-  const onGeminiRefinementComplete = () => {
+  const onAiRefinementComplete = () => {
     void runRefresh();
     codelens_provider.refresh();
     tree_provider.refresh();
@@ -75,7 +75,7 @@ export function activate(context: vscode.ExtensionContext) {
     tree_provider,
     codelens_provider,
     refreshWorkspaceAnalysis: runRefresh,
-    onGeminiRefinementComplete,
+    onAiRefinementComplete,
   });
 
   const codeActionProvider = new CostCodeActionProvider();
@@ -109,7 +109,7 @@ export function activate(context: vscode.ExtensionContext) {
         async (progress) => {
           try {
             progress.report({ increment: 0, message: "Scanning files..." });
-            await indexWorkspace(workspaceRoot, onGeminiRefinementComplete);
+            await indexWorkspace(workspaceRoot, onAiRefinementComplete);
             progress.report({ increment: 100, message: "Complete!" });
             await runRefresh();
             vscode.window.showInformationMessage(
@@ -146,7 +146,7 @@ export function activate(context: vscode.ExtensionContext) {
         clearTimeout(saveDebounceTimer);
         saveDebounceTimer = setTimeout(async () => {
           try {
-            await indexWorkspace(workspaceRoot, onGeminiRefinementComplete);
+            await indexWorkspace(workspaceRoot, onAiRefinementComplete);
             await runRefresh();
             codelens_provider.refresh();
             tree_provider.refresh();

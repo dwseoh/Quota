@@ -4,7 +4,7 @@
   "description": "Track and optimize costs in your codebase",
   "version": "0.0.1",
   "engines": {
-    "vscode": "^1.95.0"
+    "vscode": "^1.101.0"
   },
   "categories": [
     "Other"
@@ -101,14 +101,36 @@
         "quota.enhancedAiClassification": {
           "type": "boolean",
           "default": false,
-          "description": "After quick import-based detection, use Gemini on ambiguous units (unknown provider). Slower; requires GEMINI_API_KEY."
+          "description": "After quick import-based detection, use AI on ambiguous units (unknown provider). Slower; requires an API key for the chosen quota.aiProvider."
+        },
+        "quota.aiProvider": {
+          "type": "string",
+          "default": "gemini",
+          "enum": [
+            "gemini",
+            "anthropic",
+            "openai",
+            "openrouter"
+          ],
+          "enumDescriptions": [
+            "Needs GEMINI_API_KEY",
+            "Needs ANTHROPIC_API_KEY",
+            "Needs OPENAI_API_KEY",
+            "Needs OPENROUTER_API_KEY"
+          ],
+          "description": "AI provider used when enhanced AI is on. Put its key in the .env file in the extension's folder."
+        },
+        "quota.aiModel": {
+          "type": "string",
+          "default": "",
+          "description": "Model ID to use instead of the provider's low-cost default. Clear it when you switch providers."
         },
         "quota.enhancedAiMaxUnits": {
           "type": "number",
           "default": 40,
           "minimum": 0,
           "maximum": 500,
-          "description": "Max code units per index run sent to Gemini when enhanced AI is on (0 disables Gemini calls)."
+          "description": "Max code units per index run sent to the AI provider when enhanced AI is on (0 disables AI calls)."
         }
       }
     },
@@ -164,11 +186,16 @@
     "typescript-eslint": "^8.52.0"
   },
   "dependencies": {
-    "@google/generative-ai": "^0.24.1",
+    "@ai-sdk/anthropic": "^4.0.129",
+    "@ai-sdk/google": "^4.0.150",
+    "@ai-sdk/openai": "^4.0.145",
+    "@openrouter/ai-sdk-provider": "^3.1.0",
     "@typescript-eslint/parser": "^8.52.0",
+    "ai": "^7.1.23",
     "dotenv": "^17.2.3",
     "tree-sitter-c-sharp": "^0.23.1",
     "tree-sitter-java": "^0.23.5",
-    "web-tree-sitter": "^0.26.7"
+    "web-tree-sitter": "^0.26.7",
+    "zod": "^4.6.7"
   }
 }

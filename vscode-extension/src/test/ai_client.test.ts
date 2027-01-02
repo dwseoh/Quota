@@ -1,0 +1,147 @@
+import * as assert from 'assert';
+import { execFile } from 'child_process';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import { promisify } from 'util';
+
+const OUT = path.join(__dirname, '..');
+const NODE_MODULES = path.join(OUT, '../node_modules');
+
+const KEYS: Record<string, string> = {
+    GEMINI_API_KEY: 'key-for-gemini',
+    ANTHROPIC_API_KEY: 'key-for-anthropic',
+    OPENAI_API_KEY: 'key-for-openai',
+    OPENROUTER_API_KEY: 'key-for-openrouter',
+};
+
+interface Result {
+    requests: { host: string; sent: string }[];
+    warnings: string[];
+    providers: string[];
+}
+
+// scans a workspace twice, with a changed file the second time, and replaces the network with canned replies
+const SCRIPT = `
+const fs = require('fs');
+const [out, workspace, settingsJson, status] = process.argv.slice(1);
+const settings = JSON.parse(settingsJson);
+require(out + '/test/vscode_stub.js');
+const vscode = require('vscode');
+const warnings = [];
+const requests = [];
+vscode.window.showWarningMessage = async message => { warnings.push(message); };
+vscode.workspace.getConfiguration = () => ({ get: (key, fallback) => settings[key] ?? fallback });
+
+const text = JSON.stringify([{ unit: 0, role: 'consumer', category: 'communication', provider: 'twilio', confidence: 0.9 }]);
+const usage = { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2, input_tokens: 1, output_tokens: 1 };
+const replies = {
+    'generativelanguage.googleapis.com': { candidates: [{ content: { role: 'model', parts: [{ text }] }, finishReason: 'STOP' }] },
+    'api.anthropic.com': { id: 'm', type: 'message', role: 'assistant', model: 'm', content: [{ type: 'text', text }], stop_reason: 'end_turn', stop_sequence: null, usage },
+    'api.openai.com': { id: 'r', object: 'response', created_at: 1, model: 'm', status: 'completed', output: [{ type: 'message', id: 'm', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text, annotations: [] }] }], usage },
+    'openrouter.ai': { id: 'c', object: 'chat.completion', created: 1, model: 'm', choices: [{ index: 0, message: { role: 'assistant', content: text }, finish_reason: 'stop' }], usage },
+};
+globalThis.fetch = async (url, init) => {
+    const sent = JSON.stringify([String(url), ...new Headers(init.headers), init.body]);
+    const host = new URL(url).host;
+    requests.push({ host, sent });
+    const body = status === '200' ? replies[host] : { error: { message: 'rejected ' + sent } };
+    return new Response(JSON.stringify(body), { status: Number(status), headers: { 'content-type': 'application/json' } });
+};
+
+const { initializeParser, indexWorkspace } = require(out + '/parser.js');
+(async () => {
+    await initializeParser(workspace);
+    let graph;
+    for (const name of ['first', 'second']) {
+        fs.writeFileSync(workspace + '/app.ts', 'export function ' + name + '() { return sendText("hi"); }');
+        graph = await indexWorkspace(workspace);
+    }
+    const providers = Object.values(graph.classifications).map(c => c.provider);
+    process.stdout.write('\\n' + JSON.stringify({ requests, warnings, providers }));
+})();
+`;
+
+// runs a copy of the extension in its own folder, so a developer's real .env is never read or changed
+suite('ai client', () => {
+    let extension: string;
+    setup(() => {
+        extension = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'quota-ai-')));
+        fs.mkdirSync(path.join(extension, 'workspace'));
+        fs.cpSync(OUT, path.join(extension, 'out'), { recursive: true });
+        // import() ignores NODE_PATH, so the copy needs a real node_modules
+        fs.symlinkSync(NODE_MODULES, path.join(extension, 'node_modules'), 'junction');
+    });
+    teardown(() => { fs.rmSync(extension, { recursive: true, force: true }); });
+
+    const scan = async (settings: object, keys: Record<string, string>, status = 200): Promise<Result> => {
+        const env: NodeJS.ProcessEnv = { ...process.env, ELECTRON_RUN_AS_NODE: '1' };
+        for (const name of Object.keys(KEYS)) {
+            delete env[name];
+        }
+        const args = ['-e', SCRIPT, path.join(extension, 'out'), path.join(extension, 'workspace'), JSON.stringify(settings), String(status)];
+        const { stdout } = await promisify(execFile)(process.execPath, args, { cwd: path.parse(extension).root, env: { ...env, ...keys } });
+        return JSON.parse(stdout.trim().split('\n').pop() ?? '');
+    };
+
+    const CASES = [
+        { provider: 'gemini', host: 'generativelanguage.googleapis.com', key: 'GEMINI_API_KEY', model: 'gemini-3.5-flash-lite' },
+        { provider: 'anthropic', host: 'api.anthropic.com', key: 'ANTHROPIC_API_KEY', model: 'claude-haiku-5-5' },
+        { provider: 'openai', host: 'api.openai.com', key: 'OPENAI_API_KEY', model: 'gpt-6-luna' },
+        { provider: 'openrouter', host: 'openrouter.ai', key: 'OPENROUTER_API_KEY', model: 'deepseek/deepseek-v4.1-flash-1214' },
+    ];
+
+    for (const { provider, host, key, model } of CASES) {
+        test(`${provider} classifies unclear code and gets only its own key`, async () => {
+            const result = await scan({ enhancedAiClassification: true, aiProvider: provider }, KEYS);
+            assert.deepStrictEqual(result.requests.map(r => r.host), [host, host]);
+            for (const { sent } of result.requests) {
+                assert.ok(sent.includes(model), sent);
+                assert.deepStrictEqual(Object.values(KEYS).filter(k => sent.includes(k)), [KEYS[key]]);
+            }
+            assert.deepStrictEqual(result.providers, ['twilio']);
+            assert.deepStrictEqual(result.warnings, []);
+        });
+
+        test(`${provider} warns once about a missing key and sends nothing`, async () => {
+            const others = Object.fromEntries(Object.entries(KEYS).filter(([name]) => name !== key));
+            const result = await scan({ enhancedAiClassification: true, aiProvider: provider }, others);
+            assert.deepStrictEqual(result.requests, []);
+            assert.strictEqual(result.warnings.length, 1);
+            assert.ok(result.warnings[0].includes(`Add ${key} to ${path.join(extension, '.env')}`), result.warnings[0]);
+        });
+
+        test(`${provider} warns once about a rejected key and never shows it`, async () => {
+            const result = await scan({ enhancedAiClassification: true, aiProvider: provider }, KEYS, 401);
+            assert.strictEqual(result.requests.length, 2);
+            assert.strictEqual(result.warnings.length, 1);
+            assert.ok(result.warnings[0].includes(`(HTTP 401). Check ${key}`), result.warnings[0]);
+            assert.ok(!result.warnings[0].includes(KEYS[key]), result.warnings[0]);
+            assert.deepStrictEqual(result.providers, ['unknown']);
+        });
+    }
+
+    test('gemini is the default, with its key read from the extension folder', async () => {
+        fs.writeFileSync(path.join(extension, '.env'), 'GEMINI_API_KEY=key-from-file\n');
+        const { requests, warnings } = await scan({ enhancedAiClassification: true }, {});
+        assert.strictEqual(requests[0].host, 'generativelanguage.googleapis.com');
+        assert.ok(requests[0].sent.includes('key-from-file'));
+        assert.deepStrictEqual(warnings, []);
+    });
+
+    test('quota.aiModel replaces the default model', async () => {
+        const { requests } = await scan({ enhancedAiClassification: true, aiProvider: 'openrouter', aiModel: 'vendor/custom' }, KEYS);
+        assert.ok(requests[0].sent.includes('vendor/custom'), requests[0].sent);
+    });
+
+    test('an unknown provider warns instead of sending code somewhere else', async () => {
+        const { requests, warnings } = await scan({ enhancedAiClassification: true, aiProvider: 'mistral' }, KEYS);
+        assert.deepStrictEqual(requests, []);
+        assert.strictEqual(warnings.length, 1);
+    });
+
+    test('nothing is sent or shown when the ai option is off', async () => {
+        const { requests, warnings } = await scan({}, {});
+        assert.deepStrictEqual([requests, warnings], [[], []]);
+    });
+});
