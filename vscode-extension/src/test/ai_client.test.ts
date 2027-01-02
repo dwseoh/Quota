@@ -36,7 +36,7 @@ const vscode = require('vscode');
 const warnings = [];
 const requests = [];
 vscode.window.showWarningMessage = async message => { warnings.push(message); };
-vscode.workspace.getConfiguration = () => ({ get: (key, fallback) => settings[key] ?? fallback });
+vscode.workspace.getConfiguration = () => ({ get: (key, fallback) => key in settings ? settings[key] : fallback });
 
 const text = JSON.stringify([{ unit: 0, role: 'consumer', category: 'communication', provider: 'twilio', confidence: 0.9 }]);
 const usage = { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2, input_tokens: 1, output_tokens: 1 };
@@ -137,6 +137,11 @@ suite('ai client', () => {
     test('quota.aiModel replaces the default model', async () => {
         const { requests } = await scan({ enhancedAiClassification: true, aiProvider: 'openrouter', aiModel: 'vendor/custom' }, KEYS);
         assert.ok(requests[0].sent.includes('vendor/custom'), requests[0].sent);
+    });
+
+    test('a null quota.aiModel falls back to the default model', async () => {
+        const { requests } = await scan({ enhancedAiClassification: true, aiModel: null }, KEYS);
+        assert.ok(requests[0].sent.includes('gemini-3.5-flash-lite'), requests[0].sent);
     });
 
     test('an unknown provider warns instead of sending code somewhere else', async () => {

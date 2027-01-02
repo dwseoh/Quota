@@ -73,7 +73,8 @@ export function createAskAi(
     return null;
   }
 
-  const model = modelOverride.trim() || defaultModel;
+  // settings.json can hold null or a number here, whatever the declared type
+  const model = String(modelOverride ?? '').trim() || defaultModel;
   return async (prompt) => {
     try {
       const { generateText } = await import('ai');
