@@ -119,6 +119,11 @@ def run():
         assert.deepStrictEqual(callFiles(await indexWorkspace(root), root), ['keep.py']);
     });
 
+    test('finds a call when the import spans several lines', async () => {
+        write('app.ts', `import {\n  OpenAI,\n} from 'openai';\nexport function run(client: OpenAI) {\n  return client.chat.completions.create({ model: 'gpt-4o', messages: [] });\n}\n`);
+        assert.deepStrictEqual(callFiles(await indexWorkspace(root), root), ['app.ts']);
+    });
+
     test('only exports that name a package count as imports', async () => {
         write('app.ts', `export * from 'openai';\nexport const KEY = 'secret';\nexport function run() { return KEY; }\n`);
         const { units } = await indexWorkspace(root);
