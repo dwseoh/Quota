@@ -118,14 +118,8 @@ function parseBatchResponse(
   expectedCount: number
 ): ApiClassification[] {
   try {
-    let cleaned = response.trim();
-    if (cleaned.startsWith('```json')) {
-      cleaned = cleaned.replace(/```json\n?/g, '').replace(/```\n?/g, '');
-    } else if (cleaned.startsWith('```')) {
-      cleaned = cleaned.replace(/```\n?/g, '');
-    }
-
-    const parsed = JSON.parse(cleaned);
+    // models often wrap the array in a code fence or a sentence
+    const parsed = JSON.parse(response.slice(response.indexOf('['), response.lastIndexOf(']') + 1));
 
     if (!Array.isArray(parsed)) {
       throw new Error('Response is not an array');

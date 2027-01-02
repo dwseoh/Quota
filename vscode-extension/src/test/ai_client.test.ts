@@ -39,7 +39,7 @@ const requests = [];
 vscode.window.showWarningMessage = async message => { warnings.push(message); };
 vscode.workspace.getConfiguration = () => ({ get: (key, fallback) => key in settings ? settings[key] : fallback });
 
-const text = JSON.stringify([{ unit: 0, role: 'consumer', category: 'communication', provider: 'twilio', confidence: 0.9 }]);
+const text = 'Here is the result:\\n' + JSON.stringify([{ unit: 0, role: 'consumer', category: 'communication', provider: 'twilio', confidence: 0.9 }]) + '\\nDone.';
 const usage = { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2, input_tokens: 1, output_tokens: 1 };
 const replies = {
     'generativelanguage.googleapis.com': { candidates: [{ content: { role: 'model', parts: [{ text }] }, finishReason: 'STOP' }] },
