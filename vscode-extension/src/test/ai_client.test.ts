@@ -151,6 +151,11 @@ suite('ai client', () => {
         assert.deepStrictEqual(warnings, []);
     });
 
+    test('openai is told not to store the prompt', async () => {
+        const { requests } = await scan({ enhancedAiClassification: true, aiProvider: 'openai' }, KEYS);
+        assert.ok(requests[0].sent.includes('\\"store\\":false'), requests[0].sent);
+    });
+
     test('quota.aiModel replaces the default model', async () => {
         const { requests } = await scan({ enhancedAiClassification: true, aiProvider: 'openrouter', aiModel: 'vendor/custom' }, KEYS);
         assert.ok(requests[0].sent.includes('vendor/custom'), requests[0].sent);

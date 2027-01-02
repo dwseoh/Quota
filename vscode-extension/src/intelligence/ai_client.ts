@@ -85,6 +85,8 @@ export function createAskAi(
       reply = (await generateText({
         model: await load(apiKey, model),
         prompt,
+        // openai keeps prompts by default, and they can hold secrets from the scanned code
+        providerOptions: { openai: { store: false } },
         abortSignal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       })).text;
     } catch (error) {
