@@ -4,12 +4,14 @@ import * as path from 'path';
 
 // the extension host's working directory depends on how the editor was started
 const ENV_FILE = path.join(__dirname, '../../.env');
-dotenv.config({ path: ENV_FILE });
 
 let genAI: GoogleGenerativeAI | null = null;
 let warnedAboutKey = false;
 
 export function initializeGemini(apiKey?: string): void {
+  if (!apiKey) {
+    dotenv.config({ path: ENV_FILE });
+  }
   const key = apiKey || process.env.GEMINI_API_KEY;
   if (!key) {
     return;
