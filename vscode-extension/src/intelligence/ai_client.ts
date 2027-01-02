@@ -46,8 +46,12 @@ const REQUEST_TIMEOUT_MINUTES = 4;
 
 const shownWarnings = new Set<string>();
 
-/** Sends a prompt and returns the parsed reply. Resolves to null, after warning the user, when the request fails or `parse` throws. */
-export type AskAi = <T>(prompt: string, parse: (reply: string) => T) => Promise<T | null>;
+export interface AskAi {
+  /** provider and model */
+  id: string;
+  /** Returns the parsed reply, or warns the user and returns `unusable` when `parse` throws and null when the request fails. */
+  ask<T>(prompt: string, parse: (reply: string) => T, unusable: T): Promise<T | null>;
+}
 
 /** Returns null, after warning the user, when the provider is unknown or has no key. */
 export function createAskAi(
@@ -79,7 +83,7 @@ export function createAskAi(
 
   // settings.json can hold null or a number here, whatever the declared type
   const model = String(modelOverride ?? '').trim() || defaultModel;
-  return async (prompt, parse) => {
+  const ask: AskAi['ask'] = async (prompt, parse, unusable) => {
     let reply: string;
     try {
       const { generateText } = await import('ai');
@@ -105,9 +109,10 @@ export function createAskAi(
       return parse(reply);
     } catch {
       warnOnce('failed', `Quota: ${label} replied, but not with a usable answer. Try another model in quota.aiModel instead of "${model}".`);
-      return null;
+      return unusable;
     }
   };
+  return { id: `${providerName} ${model}`, ask };
 }
 
 function httpStatus(error: unknown): number | undefined {

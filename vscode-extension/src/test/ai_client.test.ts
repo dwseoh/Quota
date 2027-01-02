@@ -22,6 +22,7 @@ const BASE_URLS = Object.fromEntries(
 
 interface Result {
     requests: { host: string; sent: string; canTimeOut: boolean }[];
+    requestsPerStep: number[];
     warnings: string[];
     providers: string[];
     keyInEnv: boolean;
@@ -30,16 +31,27 @@ interface Result {
 // an http status, the text of a successful reply, or the whole body of one
 type Outcome = number | string | { body: object };
 
-// scans a workspace twice, with a changed file the second time, and replaces the network with canned replies
+interface Step {
+    settings: object;
+    files?: Record<string, string>;
+    // ask the ai without waiting for it, like the extension does. replies arrive after the last step
+    background?: boolean;
+}
+
+// runs a scan per step and replaces the network with canned replies, one outcome per request
 const SCRIPT = `
 const fs = require('fs');
-const [out, workspace, settingsJson, outcomesJson] = process.argv.slice(1);
+const [out, workspace, stepsJson, outcomesJson] = process.argv.slice(1);
 const outcomes = JSON.parse(outcomesJson);
-const settings = JSON.parse(settingsJson);
+const steps = JSON.parse(stepsJson);
+let settings = {};
 require(out + '/test/vscode_stub.js');
 const vscode = require('vscode');
 const warnings = [];
 const requests = [];
+let releaseReplies;
+const lastStepDone = new Promise(resolve => { releaseReplies = resolve; });
+let holdReplies = false;
 vscode.window.showWarningMessage = async message => { warnings.push(message); };
 vscode.workspace.getConfiguration = () => ({ get: (key, fallback) => key in settings ? settings[key] : fallback });
 
@@ -56,6 +68,7 @@ globalThis.fetch = async (url, init) => {
     const host = new URL(url).host;
     requests.push({ host, sent, canTimeOut: init.signal instanceof AbortSignal });
     const outcome = outcomes[requests.length - 1];
+    if (holdReplies) { await lastStepDone; }
     const status = typeof outcome === 'number' ? outcome : 200;
     const body = outcome.body ? outcome.body : status === 200 ? replies(outcome === 200 ? goodText : outcome)[host] : { error: { message: 'rejected ' + sent } };
     return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'retry-after-ms': '1' } });
@@ -64,13 +77,32 @@ globalThis.fetch = async (url, init) => {
 const { initializeParser, indexWorkspace } = require(out + '/parser.js');
 (async () => {
     await initializeParser(workspace);
-    let graph;
-    for (const name of ['first', 'second']) {
-        fs.writeFileSync(workspace + '/app.ts', 'export function ' + name + '() { return sendText("hi"); }');
-        graph = await indexWorkspace(workspace);
+    const requestsPerStep = [];
+    const pending = [];
+    for (const step of steps) {
+        settings = step.settings;
+        for (const [name, code] of Object.entries(step.files ?? {})) {
+            fs.writeFileSync(workspace + '/' + name, code);
+        }
+        const before = requests.length;
+        if (step.background) {
+            holdReplies = true;
+            let done;
+            const answered = new Promise(resolve => { done = resolve; });
+            await indexWorkspace(workspace, done);
+            // the sdk loads and builds the request first
+            await new Promise(resolve => setTimeout(resolve, 1500));
+            if (requests.length > before) { pending.push(answered); }
+        } else {
+            await indexWorkspace(workspace);
+        }
+        requestsPerStep.push(requests.length - before);
     }
+    releaseReplies();
+    await Promise.all(pending);
+    const graph = JSON.parse(fs.readFileSync(workspace + '/.delta-analytics-config/index.json', 'utf8'));
     const providers = Object.values(graph.classifications).map(c => c.provider);
-    process.stdout.write('\\n' + JSON.stringify({ requests, warnings, providers, keyInEnv: 'GEMINI_API_KEY' in process.env }));
+    process.stdout.write('\\n' + JSON.stringify({ requests, requestsPerStep, warnings, providers, keyInEnv: 'GEMINI_API_KEY' in process.env }));
 })();
 `;
 
@@ -86,12 +118,18 @@ suite('ai client', () => {
     });
     teardown(() => { fs.rmSync(extension, { recursive: true, force: true }); });
 
-    const scan = async (settings: object, keys: Record<string, string>, outcomes: Outcome[] = [200, 200]): Promise<Result> => {
+    const unclear = (name: string) => `export function ${name}() { return sendText("hi"); }`;
+
+    // two scans, with a changed file the second time
+    const scan = (settings: object, keys: Record<string, string>, outcomes?: Outcome[]) =>
+        runSteps(['first', 'second'].map(name => ({ settings, files: { 'app.ts': unclear(name) } })), keys, outcomes);
+
+    const runSteps = async (steps: Step[], keys = KEYS, outcomes: Outcome[] = [200, 200]): Promise<Result> => {
         const env: NodeJS.ProcessEnv = { ...process.env, ELECTRON_RUN_AS_NODE: '1' };
         for (const name of Object.keys(KEYS)) {
             delete env[name];
         }
-        const args = ['-e', SCRIPT, path.join(extension, 'out'), path.join(extension, 'workspace'), JSON.stringify(settings), JSON.stringify(outcomes)];
+        const args = ['-e', SCRIPT, path.join(extension, 'out'), path.join(extension, 'workspace'), JSON.stringify(steps), JSON.stringify(outcomes)];
         const { stdout } = await promisify(execFile)(process.execPath, args, { cwd: path.parse(extension).root, env: { ...env, ...BASE_URLS, ...keys } });
         return JSON.parse(stdout.trim().split('\n').pop() ?? '');
     };
@@ -190,5 +228,63 @@ suite('ai client', () => {
     test('nothing is sent or shown when the ai option is off', async () => {
         const { requests, warnings } = await scan({}, {});
         assert.deepStrictEqual([requests, warnings], [[], []]);
+    });
+
+    const ON = { enhancedAiClassification: true };
+    const STAYS_UNCLEAR = '[]';
+
+    test('sends unclear code from unchanged files once the ai option is turned on, then never again', async () => {
+        const { requestsPerStep, providers } = await runSteps(
+            [{ settings: {}, files: { 'app.ts': unclear('first') } }, { settings: ON }, { settings: ON }],
+            KEYS, [STAYS_UNCLEAR],
+        );
+        assert.deepStrictEqual(requestsPerStep, [0, 1, 0]);
+        assert.deepStrictEqual(providers, ['unknown']);
+    });
+
+    test('sends unchanged code again after a failed request', async () => {
+        const { requestsPerStep, providers } = await runSteps(
+            [{ settings: ON, files: { 'app.ts': unclear('first') } }, { settings: ON }, { settings: ON }],
+            KEYS, [401, 200],
+        );
+        assert.deepStrictEqual(requestsPerStep, [1, 1, 0]);
+        assert.deepStrictEqual(providers, ['twilio']);
+    });
+
+    test('an unusable reply is not paid for twice, but another model gets the code', async () => {
+        const { requestsPerStep } = await runSteps(
+            [{ settings: ON, files: { 'app.ts': unclear('first') } }, { settings: ON }, { settings: { ...ON, aiModel: 'other' } }],
+            KEYS, ['I cannot help with that.', 200],
+        );
+        assert.deepStrictEqual(requestsPerStep, [1, 0, 1]);
+    });
+
+    test('each scan sends at most quota.enhancedAiMaxUnits, new code first', async () => {
+        const capped = { ...ON, enhancedAiMaxUnits: 1 };
+        const call = (name: string) => `export function ${name}() { return send_${name}("hi"); }`;
+        const { requests, requestsPerStep } = await runSteps(
+            [
+                { settings: {}, files: { 'a.ts': call('old'), 'b.ts': call('older') } },
+                { settings: capped, files: { 'c.ts': call('fresh') } },
+                { settings: capped }, { settings: capped }, { settings: capped },
+            ],
+            KEYS, [STAYS_UNCLEAR, STAYS_UNCLEAR, STAYS_UNCLEAR],
+        );
+        assert.deepStrictEqual(requestsPerStep, [0, 1, 1, 1, 0]);
+        const sentNames = requests.map(r => ['old', 'older', 'fresh'].filter(name => r.sent.includes(`send_${name}(`)));
+        assert.deepStrictEqual(sentNames[0], ['fresh']);
+        assert.deepStrictEqual(sentNames.flat().sort(), ['fresh', 'old', 'older']);
+    });
+
+    test('a scan during a request does not send the same code twice or lose the answer', async () => {
+        const { requestsPerStep, providers } = await runSteps(
+            [
+                { settings: ON, files: { 'app.ts': unclear('first') }, background: true },
+                { settings: ON, background: true },
+            ],
+            KEYS, [200],
+        );
+        assert.deepStrictEqual(requestsPerStep, [1, 0]);
+        assert.deepStrictEqual(providers, ['twilio']);
     });
 });

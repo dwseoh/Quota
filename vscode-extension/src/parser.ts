@@ -10,7 +10,6 @@ import {
   FileNode,
   CodeUnit,
   ApiClassification,
-  ContextBundle,
 } from "./types";
 import { scanWorkspace, createHashMap, getModifiedFiles } from "./scanner";
 import { parseFile, bundleContext } from "./ast_parser";
@@ -35,6 +34,17 @@ import * as path from "path";
 // Global cache
 let cachedGraph: CodespaceGraph | null = null;
 
+// code in a request that hasn't been answered yet, so a scan in the meantime doesn't send it again
+const unitsBeingAsked = new Set<string>();
+
+// scans and late ai answers both read and rewrite the saved index, so they run one at a time
+let lastIndexTask: Promise<unknown> = Promise.resolve();
+function afterLastIndexTask<T>(task: () => Promise<T>): Promise<T> {
+  const result = lastIndexTask.then(task);
+  lastIndexTask = result.catch(() => undefined);
+  return result;
+}
+
 /**
  * Initialize the parser system
  * @param workspaceRoot - workspace root path
@@ -52,7 +62,14 @@ export async function initializeParser(workspaceRoot: string): Promise<void> {
  * @param onAiRefinementComplete when set, ai fallback runs async after quick index is saved (fast ui).
  *   when omitted, ai fallback is awaited so the returned graph includes llm refinements (e.g. analyzeWorkspace).
  */
-export async function indexWorkspace(
+export function indexWorkspace(
+  rootPath: string,
+  onAiRefinementComplete?: () => void,
+): Promise<CodespaceGraph> {
+  return afterLastIndexTask(() => scanAndIndex(rootPath, onAiRefinementComplete));
+}
+
+async function scanAndIndex(
   rootPath: string,
   onAiRefinementComplete?: () => void,
 ): Promise<CodespaceGraph> {
@@ -110,8 +127,6 @@ export async function indexWorkspace(
         (u) => !allClassifications[u.id] && !newIds.has(u.id),
       ),
     ];
-    const newUnitsToClassify: { unit: CodeUnit; bundle: ContextBundle }[] =
-      unitsToClassify.map((unit) => ({ unit, bundle: bundleContext(unit) }));
 
     // a saved index can hold entries whose unit is already gone
     const unitIds = new Set(allUnits.map((u) => u.id));
@@ -121,43 +136,34 @@ export async function indexWorkspace(
       }
     }
 
-    // quick classify new units, then optional ai fallback (batched, capped)
-    if (newUnitsToClassify.length > 0) {
-      const bundles = newUnitsToClassify.map((item) => item.bundle);
-      const quickClassifications = classifyQuick(bundles);
-      for (let i = 0; i < newUnitsToClassify.length; i++) {
-        allClassifications[newUnitsToClassify[i].unit.id] =
-          quickClassifications[i];
-      }
+    const quickClassifications = classifyQuick(unitsToClassify.map(bundleContext));
+    unitsToClassify.forEach((unit, i) => {
+      allClassifications[unit.id] = quickClassifications[i];
+      // any earlier ai answer went with the old entry
+      delete unit.aiCheckedBy;
+    });
 
-      if (askAi) {
-        const ambiguousIndices: number[] = [];
-        for (let i = 0; i < quickClassifications.length; i++) {
-          if (needsLlmFallback(quickClassifications[i])) {
-            ambiguousIndices.push(i);
-          }
-        }
-        const capped = ambiguousIndices.slice(0, maxUnits);
-        if (capped.length > 0) {
-          if (onAiRefinementComplete) {
-            void runAiRefinementAsync(
-              rootPath,
-              newUnitsToClassify,
-              capped,
-              quickClassifications,
-              askAi,
-              onAiRefinementComplete,
-            );
-          } else {
-            const bundlesForLlm = capped.map((i) => bundles[i]);
-            const llmResults = await classifyWithAi(bundlesForLlm, askAi);
-            applyLlmRefinement(
-              capped,
-              llmResults,
-              quickClassifications,
-              newUnitsToClassify,
-              allClassifications,
-            );
+    if (askAi) {
+      const unitsToAsk = [...new Set([...unitsToClassify, ...unchangedUnits])]
+        .filter(
+          (unit) =>
+            needsLlmFallback(allClassifications[unit.id]) &&
+            unit.aiCheckedBy !== askAi.id &&
+            !unitsBeingAsked.has(unitKey(unit)),
+        )
+        .slice(0, maxUnits);
+      if (unitsToAsk.length > 0) {
+        if (onAiRefinementComplete) {
+          void runAiRefinementAsync(
+            rootPath,
+            unitsToAsk,
+            askAi,
+            onAiRefinementComplete,
+          );
+        } else {
+          const answers = await classifyWithAi(unitsToAsk.map(bundleContext), askAi);
+          if (answers) {
+            applyAiAnswers(unitsToAsk, answers, askAi.id, allClassifications);
           }
         }
       }
@@ -325,55 +331,61 @@ function shouldPreferLlmResult(
   return false;
 }
 
-function applyLlmRefinement(
-  cappedIndices: number[],
-  llmResults: ApiClassification[],
-  quickClassifications: ApiClassification[],
-  newUnitsToClassify: { unit: CodeUnit; bundle: ContextBundle }[],
-  allClassifications: Record<string, ApiClassification>,
+function unitKey(unit: CodeUnit): string {
+  return JSON.stringify({ ...unit, aiCheckedBy: undefined });
+}
+
+function applyAiAnswers(
+  units: (CodeUnit | undefined)[],
+  answers: ApiClassification[],
+  checkedBy: string,
+  classifications: Record<string, ApiClassification>,
 ): void {
-  for (let j = 0; j < cappedIndices.length; j++) {
-    const i = cappedIndices[j];
-    const quick = quickClassifications[i];
-    const llm = llmResults[j];
-    if (shouldPreferLlmResult(quick, llm)) {
-      allClassifications[newUnitsToClassify[i].unit.id] = llm;
+  units.forEach((unit, i) => {
+    if (!unit) {
+      return;
     }
-  }
+    unit.aiCheckedBy = checkedBy;
+    const current = classifications[unit.id];
+    // units can share an id, and the first clear answer wins
+    if (needsLlmFallback(current) && shouldPreferLlmResult(current, answers[i])) {
+      classifications[unit.id] = answers[i];
+    }
+  });
 }
 
 async function runAiRefinementAsync(
   rootPath: string,
-  newUnitsToClassify: { unit: CodeUnit; bundle: ContextBundle }[],
-  cappedIndices: number[],
-  quickClassifications: ApiClassification[],
+  units: CodeUnit[],
   askAi: AskAi,
-  onComplete?: () => void,
+  onComplete: () => void,
 ): Promise<void> {
+  const keys = units.map(unitKey);
+  keys.forEach((key) => unitsBeingAsked.add(key));
   try {
-    const bundlesForLlm = cappedIndices.map(
-      (i) => newUnitsToClassify[i].bundle,
-    );
-    const llmResults = await classifyWithAi(bundlesForLlm, askAi);
-    const g = getCachedGraph();
-    if (!g) {
-      onComplete?.();
-      return;
+    const answers = await classifyWithAi(units.map(bundleContext), askAi);
+    if (answers) {
+      await afterLastIndexTask(async () => {
+        const graph = getCachedGraph();
+        if (!graph) {
+          return;
+        }
+        // a later scan may have replaced, changed or dropped these units
+        const currentUnits = new Map(graph.units.map((unit) => [unitKey(unit), unit]));
+        applyAiAnswers(
+          keys.map((key) => currentUnits.get(key)),
+          answers,
+          askAi.id,
+          graph.classifications,
+        );
+        await saveIndex(rootPath, graph);
+      });
     }
-    for (let j = 0; j < cappedIndices.length; j++) {
-      const i = cappedIndices[j];
-      const quick = quickClassifications[i];
-      const llm = llmResults[j];
-      if (shouldPreferLlmResult(quick, llm)) {
-        g.classifications[newUnitsToClassify[i].unit.id] = llm;
-      }
-    }
-    await saveIndex(rootPath, g);
-    cachedGraph = g;
   } catch (e) {
     console.warn("quota: ai refinement failed", e);
   } finally {
-    onComplete?.();
+    keys.forEach((key) => unitsBeingAsked.delete(key));
+    onComplete();
   }
 }
 
