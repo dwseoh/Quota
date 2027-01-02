@@ -5,7 +5,7 @@ const EXPORT_START = String.raw`export\s+(?:type\s+)?(?:\*[^'"\`;=(){}/]*)?`;
 
 // everything up to the package name, which may be spread over several lines
 const BEFORE_PACKAGE_NAME = new RegExp(
-  String.raw`^[ \t]*(?:${IMPORT_START}|${EXPORT_START})(?:${NAMES_IN_BRACES})?(?:${COMMENT}|\s)*from\s*(?=['"])`,
+  String.raw`^[ \t\uFEFF]*(?:${IMPORT_START}|${EXPORT_START})(?:${NAMES_IN_BRACES})?(?:${COMMENT}|\s)*from(?:${COMMENT}|\s)*(?=['"])`,
   'gm'
 );
 
