@@ -24,7 +24,7 @@ to use it, `cp ../.env.example .env`, add the key for your provider, and turn on
 
 set `quota.aiModel` to use another model from that provider. quota sends it the imports, api calls and keywords of the unclear code, not whole files. calls include their arguments, so a password written inside one is sent too.
 
-each scan sends up to `quota.enhancedAiMaxUnits` pieces of unclear code, so a big project takes a few scans. code is sent again only if it changes, the request failed, or you switch provider or model.
+each scan sends up to `quota.enhancedAiMaxUnits` pieces of unclear code, so a big project takes a few scans. code is sent again only if it or its imports change, the request failed, or you switch provider or model.
 
 ## how it works
 

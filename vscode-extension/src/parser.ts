@@ -139,17 +139,23 @@ async function scanAndIndex(
     const quickClassifications = classifyQuick(unitsToClassify.map(bundleContext));
     unitsToClassify.forEach((unit, i) => {
       allClassifications[unit.id] = quickClassifications[i];
-      // any earlier ai answer went with the old entry
-      delete unit.aiCheckedBy;
     });
 
+    const savedAnswers = new Map(
+      (previousGraph?.units ?? []).map((unit) => [contentKey(unit), unit.aiAnswer]),
+    );
+    for (const unit of newUnits) {
+      unit.aiAnswer = savedAnswers.get(contentKey(unit));
+    }
+    applyAiAnswers([...newUnits, ...unchangedUnits], allClassifications);
+
     if (askAi) {
-      const unitsToAsk = [...new Set([...unitsToClassify, ...unchangedUnits])]
+      const unitsToAsk = [...newUnits, ...unchangedUnits]
         .filter(
           (unit) =>
             needsLlmFallback(allClassifications[unit.id]) &&
-            unit.aiCheckedBy !== askAi.id &&
-            !unitsBeingAsked.has(unitKey(unit)),
+            unit.aiAnswer?.checkedBy !== askAi.id &&
+            !unitsBeingAsked.has(contentKey(unit)),
         )
         .slice(0, maxUnits);
       if (unitsToAsk.length > 0) {
@@ -163,7 +169,8 @@ async function scanAndIndex(
         } else {
           const answers = await classifyWithAi(unitsToAsk.map(bundleContext), askAi);
           if (answers) {
-            applyAiAnswers(unitsToAsk, answers, askAi.id, allClassifications);
+            saveAiAnswers(allUnits, unitsToAsk.map(contentKey), answers, askAi.id);
+            applyAiAnswers([...newUnits, ...unchangedUnits], allClassifications);
           }
         }
       }
@@ -331,27 +338,38 @@ function shouldPreferLlmResult(
   return false;
 }
 
-function unitKey(unit: CodeUnit): string {
-  return JSON.stringify({ ...unit, aiCheckedBy: undefined });
+/** Stays the same when the code only moves within its file, unlike the unit's id. */
+function contentKey(unit: CodeUnit): string {
+  const { type, name, body, dependencies, manifestPackages, location } = unit;
+  return JSON.stringify([location.fileUri, type, name, body, dependencies, manifestPackages]);
+}
+
+function saveAiAnswers(
+  units: CodeUnit[],
+  askedKeys: string[],
+  classifications: ApiClassification[],
+  checkedBy: string,
+): void {
+  const byKey = new Map(askedKeys.map((key, i) => [key, classifications[i]]));
+  for (const unit of units) {
+    const classification = byKey.get(contentKey(unit));
+    if (classification) {
+      unit.aiAnswer = { checkedBy, classification };
+    }
+  }
 }
 
 function applyAiAnswers(
-  units: (CodeUnit | undefined)[],
-  answers: ApiClassification[],
-  checkedBy: string,
+  units: CodeUnit[],
   classifications: Record<string, ApiClassification>,
 ): void {
-  units.forEach((unit, i) => {
-    if (!unit) {
-      return;
-    }
-    unit.aiCheckedBy = checkedBy;
-    const current = classifications[unit.id];
+  for (const { id, aiAnswer } of units) {
+    const current = classifications[id];
     // units can share an id, and the first clear answer wins
-    if (needsLlmFallback(current) && shouldPreferLlmResult(current, answers[i])) {
-      classifications[unit.id] = answers[i];
+    if (aiAnswer && needsLlmFallback(current) && shouldPreferLlmResult(current, aiAnswer.classification)) {
+      classifications[id] = aiAnswer.classification;
     }
-  });
+  }
 }
 
 async function runAiRefinementAsync(
@@ -360,7 +378,7 @@ async function runAiRefinementAsync(
   askAi: AskAi,
   onComplete: () => void,
 ): Promise<void> {
-  const keys = units.map(unitKey);
+  const keys = units.map(contentKey);
   keys.forEach((key) => unitsBeingAsked.add(key));
   try {
     const answers = await classifyWithAi(units.map(bundleContext), askAi);
@@ -370,14 +388,8 @@ async function runAiRefinementAsync(
         if (!graph) {
           return;
         }
-        // a later scan may have replaced, changed or dropped these units
-        const currentUnits = new Map(graph.units.map((unit) => [unitKey(unit), unit]));
-        applyAiAnswers(
-          keys.map((key) => currentUnits.get(key)),
-          answers,
-          askAi.id,
-          graph.classifications,
-        );
+        saveAiAnswers(graph.units, keys, answers, askAi.id);
+        applyAiAnswers(graph.units, graph.classifications);
         await saveIndex(rootPath, graph);
       });
     }

@@ -36,6 +36,8 @@ interface Step {
     files?: Record<string, string>;
     // ask the ai without waiting for it, like the extension does. replies arrive after the last step
     background?: boolean;
+    // how many scans to start at once
+    overlapping?: number;
 }
 
 // runs a scan per step and replaces the network with canned replies, one outcome per request
@@ -94,7 +96,7 @@ const { initializeParser, indexWorkspace } = require(out + '/parser.js');
             await new Promise(resolve => setTimeout(resolve, 1500));
             if (requests.length > before) { pending.push(answered); }
         } else {
-            await indexWorkspace(workspace);
+            await Promise.all(Array.from({ length: step.overlapping ?? 1 }, () => indexWorkspace(workspace)));
         }
         requestsPerStep.push(requests.length - before);
     }
@@ -274,6 +276,45 @@ suite('ai client', () => {
         const sentNames = requests.map(r => ['old', 'older', 'fresh'].filter(name => r.sent.includes(`send_${name}(`)));
         assert.deepStrictEqual(sentNames[0], ['fresh']);
         assert.deepStrictEqual(sentNames.flat().sort(), ['fresh', 'old', 'older']);
+    });
+
+    test('editing one function does not send the unclear ones around it again', async () => {
+        const sent = (name: string) => `export function ${name}() { return client.send_${name}("hi"); }\n`;
+        const { requests, requestsPerStep, providers } = await runSteps(
+            [
+                { settings: ON, files: { 'app.ts': sent('alpha') + sent('beta') } },
+                { settings: ON, files: { 'app.ts': '\n' + sent('alpha') + sent('beta') } },
+                { settings: ON, files: { 'app.ts': '\n' + sent('alpha') + sent('gamma') } },
+            ],
+            KEYS, [200, STAYS_UNCLEAR],
+        );
+        assert.deepStrictEqual(requestsPerStep, [1, 0, 1]);
+        assert.ok(!requests[1].sent.includes('send_alpha('), requests[1].sent);
+        assert.deepStrictEqual(providers.sort(), ['twilio', 'unknown']);
+    });
+
+    test('keeps an answer when a same-named file is edited', async () => {
+        fs.mkdirSync(path.join(extension, 'workspace/a'));
+        fs.mkdirSync(path.join(extension, 'workspace/b'));
+        const { requestsPerStep, providers } = await runSteps(
+            [
+                { settings: ON, files: { 'b/app.ts': unclear('run') } },
+                { settings: ON, files: { 'a/app.ts': unclear('run').replace('hi', 'hello') } },
+                { settings: ON },
+            ],
+            KEYS, [200, STAYS_UNCLEAR],
+        );
+        assert.deepStrictEqual(providers, ['twilio']);
+        assert.strictEqual(requestsPerStep[2], 0);
+    });
+
+    test('overlapping scans send unclear code once', async () => {
+        const { requestsPerStep, providers } = await runSteps(
+            [{ settings: ON, files: { 'app.ts': unclear('first') }, overlapping: 3 }],
+            KEYS, [200, 200, 200],
+        );
+        assert.deepStrictEqual(requestsPerStep, [1]);
+        assert.deepStrictEqual(providers, ['twilio']);
     });
 
     test('a scan during a request does not send the same code twice or lose the answer', async () => {

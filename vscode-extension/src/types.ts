@@ -46,7 +46,12 @@ export interface CodeUnit {
   dependencies: string[];  // import statements
   manifestPackages?: string[]; // from pom.xml, build.gradle or .csproj
   location: LocationMetadata;
-  aiCheckedBy?: string;    // provider and model that last looked at it, even if it stayed unknown
+  aiAnswer?: AiAnswer;     // kept even when the code stayed unclear, so it isn't sent again
+}
+
+export interface AiAnswer {
+  checkedBy: string;       // provider and model
+  classification: ApiClassification;
 }
 
 export interface ContextBundle {
