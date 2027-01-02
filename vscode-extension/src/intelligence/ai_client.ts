@@ -41,6 +41,8 @@ const PROVIDERS: Record<string, Provider> = {
   },
 };
 
+const REQUEST_TIMEOUT_MS = 120_000;
+
 const shownWarnings = new Set<string>();
 
 /** Sends a prompt to the chosen provider. Resolves to null, after warning the user, when the request fails. */
@@ -78,7 +80,11 @@ export function createAskAi(
   return async (prompt) => {
     try {
       const { generateText } = await import('ai');
-      return (await generateText({ model: await load(apiKey, model), prompt })).text;
+      return (await generateText({
+        model: await load(apiKey, model),
+        prompt,
+        abortSignal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      })).text;
     } catch (error) {
       // the provider's own message can repeat part of the key, so only the status is shown
       const status = httpStatus(error);

@@ -21,7 +21,7 @@ const BASE_URLS = Object.fromEntries(
 );
 
 interface Result {
-    requests: { host: string; sent: string }[];
+    requests: { host: string; sent: string; canTimeOut: boolean }[];
     warnings: string[];
     providers: string[];
 }
@@ -49,7 +49,7 @@ const replies = {
 globalThis.fetch = async (url, init) => {
     const sent = JSON.stringify([String(url), ...new Headers(init.headers), init.body]);
     const host = new URL(url).host;
-    requests.push({ host, sent });
+    requests.push({ host, sent, canTimeOut: init.signal instanceof AbortSignal });
     const body = status === '200' ? replies[host] : { error: { message: 'rejected ' + sent } };
     return new Response(JSON.stringify(body), { status: Number(status), headers: { 'content-type': 'application/json' } });
 };
@@ -100,7 +100,8 @@ suite('ai client', () => {
         test(`${provider} classifies unclear code and gets only its own key`, async () => {
             const result = await scan({ enhancedAiClassification: true, aiProvider: provider }, KEYS);
             assert.deepStrictEqual(result.requests.map(r => r.host), [host, host]);
-            for (const { sent } of result.requests) {
+            for (const { sent, canTimeOut } of result.requests) {
+                assert.ok(canTimeOut);
                 assert.ok(sent.includes(model), sent);
                 assert.deepStrictEqual(Object.values(KEYS).filter(k => sent.includes(k)), [KEYS[key]]);
             }
