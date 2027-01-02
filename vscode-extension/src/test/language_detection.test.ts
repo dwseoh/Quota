@@ -141,15 +141,21 @@ suite('provider detection by language', () => {
 
         ['python openai', { 'a.py': 'import openai\n\ndef run():\n    client.chat.completions.create(model="gpt-4o")\n' }, ['openai']],
         ['python anthropic', { 'a.py': 'from anthropic import Anthropic\n\ndef run():\n    client.messages.create(model="x")\n' }, ['anthropic']],
-        ['python keeps the first import', {
+        ['python prefers the llm that is called', {
             'a.py': 'import stripe\nimport openai\n\ndef run():\n    client.chat.completions.create(model="gpt-4o")\n'
-        }, ['stripe']],
+        }, ['openai']],
         ['typescript openai', {
             'a.ts': "import OpenAI from 'openai';\n\nfunction run() {\n  return client.chat.completions.create({ model: 'gpt-4o' });\n}\n"
         }, ['openai']],
-        ['typescript keeps the first import', {
+        ['typescript prefers the llm that is called', {
             'a.ts': "import Anthropic from '@anthropic-ai/sdk';\nimport OpenAI from 'openai';\n\nfunction run() {\n  return client.chat.completions.create({ model: 'gpt-4o' });\n}\n"
-        }, []]
+        }, ['openai']],
+        ['typescript finds an llm call after a split import of another sdk', {
+            'a.ts': "import {\n  createClient,\n} from '@supabase/supabase-js';\nimport OpenAI from 'openai';\n\nfunction run() {\n  return client.chat.completions.create({ model: 'gpt-4o' });\n}\n"
+        }, ['openai']],
+        ['typescript keeps the first import when the call could be either', {
+            'a.ts': "import Stripe from 'stripe';\nimport { xai } from '@ai-sdk/xai';\n\nfunction pay() {\n  return stripe.customers.create({});\n}\n"
+        }, ['stripe']]
     ];
 
     for (const [name, files, expected] of cases) {
