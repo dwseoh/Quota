@@ -5,8 +5,6 @@ import { CodeUnit } from '../types';
 import { extractImports } from './imports';
 import { initTreeSitter } from './treesitter_runtime';
 
-const JAVA_WASM = path.join(__dirname, '../../wasm/tree-sitter-java.wasm');
-
 // scan nearest pom.xml or build.gradle for dependency group ids.
 // walks up from the .java file's directory — group ids match JAVA_PACKAGES prefix keys.
 function scanJavaManifest(fromDir: string): string[] {
@@ -48,7 +46,7 @@ async function initParser(): Promise<void> {
 
   initPromise = (async () => {
     await initTreeSitter();
-    const Java = await Language.load(JAVA_WASM);
+    const Java = await Language.load(require.resolve('tree-sitter-java/tree-sitter-java.wasm'));
     parser = new Parser();
     parser.setLanguage(Java);
   })();
