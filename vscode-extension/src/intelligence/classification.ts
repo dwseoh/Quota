@@ -74,8 +74,11 @@ export async function classifyWithAi(bundles: ContextBundle[], askAi: AskAi): Pr
     index: idx,
     patterns: extractApiPatterns(bundle)
   }));
-  const response = await askAi(buildBatchClassificationPrompt(allPatterns));
-  return response === null ? bundles.map(() => ({ ...UNKNOWN })) : parseBatchResponse(response, bundles.length);
+  const results = await askAi(
+    buildBatchClassificationPrompt(allPatterns),
+    reply => parseBatchResponse(reply, bundles.length)
+  );
+  return results ?? bundles.map(() => ({ ...UNKNOWN }));
 }
 
 function buildBatchClassificationPrompt(
@@ -117,45 +120,22 @@ function parseBatchResponse(
   response: string,
   expectedCount: number
 ): ApiClassification[] {
-  try {
-    // models often wrap the array in a code fence or a sentence
-    const parsed = JSON.parse(response.slice(response.indexOf('['), response.lastIndexOf(']') + 1));
-
-    if (!Array.isArray(parsed)) {
-      throw new Error('Response is not an array');
-    }
-
-    const results: ApiClassification[] = [];
-    for (let i = 0; i < expectedCount; i++) {
-      const item = parsed.find((p: { unit: number }) => p.unit === i);
-
-      if (item) {
-        results.push({
-          role: item.role || 'none',
-          category: item.category || 'other',
-          provider: item.provider || 'unknown',
-          confidence: item.confidence || 0
-        });
-      } else {
-        results.push({
-          role: 'none',
-          category: 'other',
-          provider: 'unknown',
-          confidence: 0
-        });
-      }
-    }
-
-    return results;
-
-  } catch {
-    return Array(expectedCount).fill({
-      role: 'none',
-      category: 'other',
-      provider: 'unknown',
-      confidence: 0
-    });
+  // models often wrap the array in a code fence or a sentence, which can hold brackets of its own
+  const array = response.match(/\[\s*(\{[\s\S]*\}\s*)?\]/);
+  if (!array) {
+    throw new Error('Response has no array of units');
   }
+  const parsed: ({ unit: number } & Partial<ApiClassification>)[] = JSON.parse(array[0]);
+
+  return Array.from({ length: expectedCount }, (_, i) => {
+    const item = parsed.find(p => p.unit === i);
+    return {
+      role: item?.role || UNKNOWN.role,
+      category: item?.category || UNKNOWN.category,
+      provider: item?.provider || UNKNOWN.provider,
+      confidence: item?.confidence || UNKNOWN.confidence
+    };
+  });
 }
 
 function detectFromBarePackages(packages: string[], bundle: ContextBundle): ProviderInfo | null {

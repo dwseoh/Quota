@@ -45,8 +45,8 @@ const REQUEST_TIMEOUT_MS = 120_000;
 
 const shownWarnings = new Set<string>();
 
-/** Sends a prompt to the chosen provider. Resolves to null, after warning the user, when the request fails. */
-export type AskAi = (prompt: string) => Promise<string | null>;
+/** Sends a prompt and returns the parsed reply. Resolves to null, after warning the user, when the request fails or `parse` throws. */
+export type AskAi = <T>(prompt: string, parse: (reply: string) => T) => Promise<T | null>;
 
 /** Returns null, after warning the user, when the provider is unknown or has no key. */
 export function createAskAi(
@@ -78,10 +78,11 @@ export function createAskAi(
 
   // settings.json can hold null or a number here, whatever the declared type
   const model = String(modelOverride ?? '').trim() || defaultModel;
-  return async (prompt) => {
+  return async (prompt, parse) => {
+    let reply: string;
     try {
       const { generateText } = await import('ai');
-      return (await generateText({
+      reply = (await generateText({
         model: await load(apiKey, model),
         prompt,
         abortSignal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
@@ -90,6 +91,13 @@ export function createAskAi(
       // the provider's own message can repeat part of the key, so only the status is shown
       const status = httpStatus(error);
       warnOnce('failed', `Quota: the ${label} request failed${status ? ` (HTTP ${status})` : ''}. Check ${keyName} and the model "${model}".`);
+      return null;
+    }
+
+    try {
+      return parse(reply);
+    } catch {
+      warnOnce('failed', `Quota: ${label} replied, but not with a usable answer. Try another model in quota.aiModel instead of "${model}".`);
       return null;
     }
   };

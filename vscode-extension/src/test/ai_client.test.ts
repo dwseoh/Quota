@@ -26,11 +26,14 @@ interface Result {
     providers: string[];
 }
 
+// an http status, or the text of a successful reply
+type Outcome = number | string;
+
 // scans a workspace twice, with a changed file the second time, and replaces the network with canned replies
 const SCRIPT = `
 const fs = require('fs');
-const [out, workspace, settingsJson, statusesJson] = process.argv.slice(1);
-const statuses = JSON.parse(statusesJson);
+const [out, workspace, settingsJson, outcomesJson] = process.argv.slice(1);
+const outcomes = JSON.parse(outcomesJson);
 const settings = JSON.parse(settingsJson);
 require(out + '/test/vscode_stub.js');
 const vscode = require('vscode');
@@ -39,20 +42,21 @@ const requests = [];
 vscode.window.showWarningMessage = async message => { warnings.push(message); };
 vscode.workspace.getConfiguration = () => ({ get: (key, fallback) => key in settings ? settings[key] : fallback });
 
-const text = 'Here is the result:\\n' + JSON.stringify([{ unit: 0, role: 'consumer', category: 'communication', provider: 'twilio', confidence: 0.9 }]) + '\\nDone.';
+const goodText = 'I found [1] unit:\\n' + JSON.stringify([{ unit: 0, role: 'consumer', category: 'communication', provider: 'twilio', confidence: 0.9 }]) + '\\nDone.';
 const usage = { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2, input_tokens: 1, output_tokens: 1 };
-const replies = {
+const replies = text => ({
     'generativelanguage.googleapis.com': { candidates: [{ content: { role: 'model', parts: [{ text }] }, finishReason: 'STOP' }] },
     'api.anthropic.com': { id: 'm', type: 'message', role: 'assistant', model: 'm', content: [{ type: 'text', text }], stop_reason: 'end_turn', stop_sequence: null, usage },
     'api.openai.com': { id: 'r', object: 'response', created_at: 1, model: 'm', status: 'completed', output: [{ type: 'message', id: 'm', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text, annotations: [] }] }], usage },
     'openrouter.ai': { id: 'c', object: 'chat.completion', created: 1, model: 'm', choices: [{ index: 0, message: { role: 'assistant', content: text }, finish_reason: 'stop' }], usage },
-};
+});
 globalThis.fetch = async (url, init) => {
     const sent = JSON.stringify([String(url), ...new Headers(init.headers), init.body]);
     const host = new URL(url).host;
     requests.push({ host, sent, canTimeOut: init.signal instanceof AbortSignal });
-    const status = statuses[requests.length - 1];
-    const body = status === 200 ? replies[host] : { error: { message: 'rejected ' + sent } };
+    const outcome = outcomes[requests.length - 1];
+    const status = typeof outcome === 'string' ? 200 : outcome;
+    const body = status === 200 ? replies(outcome === 200 ? goodText : outcome)[host] : { error: { message: 'rejected ' + sent } };
     return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 };
 
@@ -81,12 +85,12 @@ suite('ai client', () => {
     });
     teardown(() => { fs.rmSync(extension, { recursive: true, force: true }); });
 
-    const scan = async (settings: object, keys: Record<string, string>, statuses = [200, 200]): Promise<Result> => {
+    const scan = async (settings: object, keys: Record<string, string>, outcomes: Outcome[] = [200, 200]): Promise<Result> => {
         const env: NodeJS.ProcessEnv = { ...process.env, ELECTRON_RUN_AS_NODE: '1' };
         for (const name of Object.keys(KEYS)) {
             delete env[name];
         }
-        const args = ['-e', SCRIPT, path.join(extension, 'out'), path.join(extension, 'workspace'), JSON.stringify(settings), JSON.stringify(statuses)];
+        const args = ['-e', SCRIPT, path.join(extension, 'out'), path.join(extension, 'workspace'), JSON.stringify(settings), JSON.stringify(outcomes)];
         const { stdout } = await promisify(execFile)(process.execPath, args, { cwd: path.parse(extension).root, env: { ...env, ...BASE_URLS, ...keys } });
         return JSON.parse(stdout.trim().split('\n').pop() ?? '');
     };
@@ -126,6 +130,16 @@ suite('ai client', () => {
             assert.ok(result.warnings[0].includes(`(HTTP 401). Check ${key}`), result.warnings[0]);
             assert.ok(!result.warnings[0].includes(KEYS[key]), result.warnings[0]);
             assert.deepStrictEqual(result.providers, ['unknown']);
+        });
+    }
+
+    const UNUSABLE = { refusal: 'I cannot help with that.', empty: '', 'cut-off reply': '[{"unit":0,"provider":"twi' };
+    for (const [name, text] of Object.entries(UNUSABLE)) {
+        test(`warns once about an unusable reply: ${name}`, async () => {
+            const { providers, warnings } = await scan({ enhancedAiClassification: true }, KEYS, [text, text]);
+            assert.deepStrictEqual(providers, ['unknown']);
+            assert.strictEqual(warnings.length, 1);
+            assert.ok(warnings[0].includes('not with a usable answer'), warnings[0]);
         });
     }
 
