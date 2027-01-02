@@ -77,7 +77,7 @@ npm install
 npm run compile
 ```
 
-then press `F5` in VS Code to launch
+then open the `vscode-extension` folder itself in VS Code and press `F5` to launch
 
 ### 2. Web Dashboard
 

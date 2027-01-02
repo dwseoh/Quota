@@ -4,6 +4,7 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 package-lock.json
+!vscode-extension/package-lock.json
 yarn.lock
 pnpm-lock.yaml
 
@@ -17,7 +18,6 @@ build/
 # --- vscode extension specific ---
 vscode-extension/out/
 vscode-extension/*.vsix
-vscode-extension/.vscode/
 vscode-extension/wasm/
 vscode-extension/.delta-analytics-config/
 
@@ -45,8 +45,7 @@ Thumbs.db
 
 # --- ide / editor ---
 .vscode/
-!vscode-extension/.vscode/launch.json
-!vscode-extension/.vscode/tasks.json
+!vscode-extension/.vscode/
 .agent/
 .cursor/
 .idea/
@@ -97,8 +96,11 @@ faiss_index/
 .parcel-cache/
 .eslintcache
 .stylelintcache
-*.md
-!README.md
+CLAUDE.md
+CLAUDE.local.md
+AGENTS.md
+GEMINI.md
+plans/
 
 # --- parser cache ---
 .delta-analytics-config/
