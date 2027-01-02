@@ -545,6 +545,11 @@ export function hasLlmCallSite(body: string, provider: string, filePath: string)
     return patterns.some(p => p.test(body));
 }
 
+// unlike hasLlmCallSite, never guesses from common names like `.create(`, which stripe uses too
+export function hasKnownLlmCall(body: string, provider: string): boolean {
+    return LLM_CALL_PATTERNS[provider]?.some(p => p.test(body)) ?? false;
+}
+
 // catch-all prefixes for known llm sdk families — any package under these namespaces is llm.
 // avoids needing individual entries for every @langchain/x, @ai-sdk/x, etc.
 const LLM_FAMILY_PREFIXES = ['@langchain/', '@ai-sdk/', '@llamaindex/'];

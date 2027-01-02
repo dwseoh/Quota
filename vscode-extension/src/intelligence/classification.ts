@@ -1,6 +1,7 @@
 import { ContextBundle, ApiClassification } from '../types';
 import {
   extractPackageFromImport,
+  hasKnownLlmCall,
   hasLlmCallSite,
   hasManifestCallSite,
   lookupBarePackage,
@@ -156,22 +157,22 @@ function detectFromBarePackages(packages: string[], bundle: ContextBundle): Prov
     ?? null;
 }
 
-function detectFromImportStatements(lines: string[]): ProviderInfo | null {
-  for (const line of lines) {
-    const pkg = extractPackageFromImport(line);
-    const info = pkg ? lookupProvider(pkg) : null;
-    if (info) {
-      return info;
-    }
-  }
-  return null;
+function detectFromImportStatements(lines: string[], code: string): ProviderInfo | null {
+  const imported = lines
+    .map(extractPackageFromImport)
+    .map(pkg => pkg ? lookupProvider(pkg) : null)
+    .filter(info => info !== null);
+
+  return imported.find(info => info.category === 'llm' && hasKnownLlmCall(code, info.provider))
+    ?? imported[0]
+    ?? null;
 }
 
 export function detectProvidersQuick(bundle: ContextBundle): ApiClassification | null {
   const importLines = bundle.imports.split('\n').filter(l => l.trim());
   const info = usesBarePackageNames(bundle.location.fileUri)
     ? detectFromBarePackages(importLines, bundle)
-    : detectFromImportStatements(importLines);
+    : detectFromImportStatements(importLines, bundle.code);
 
   return info && {
     role: 'consumer',
