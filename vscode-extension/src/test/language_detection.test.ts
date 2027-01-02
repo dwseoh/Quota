@@ -153,6 +153,12 @@ suite('provider detection by language', () => {
         ['typescript finds an llm call after a split import of another sdk', {
             'a.ts': "import {\n  createClient,\n} from '@supabase/supabase-js';\nimport OpenAI from 'openai';\n\nfunction run() {\n  return client.chat.completions.create({ model: 'gpt-4o' });\n}\n"
         }, ['openai']],
+        ['typescript finds a paid call below an unused llm import', {
+            'a.ts': "import OpenAI from 'openai';\nimport Stripe from 'stripe';\n\nfunction pay() {\n  return stripe.charges.create({});\n}\n"
+        }, ['stripe']],
+        ['typescript prefers an llm with an unlisted call when it comes first', {
+            'a.ts': "import { xai } from '@ai-sdk/xai';\nimport Stripe from 'stripe';\n\nfunction run() {\n  return model.generate('hi');\n}\n"
+        }, ['@ai-sdk/xai']],
         ['typescript keeps the first import when the call could be either', {
             'a.ts': "import Stripe from 'stripe';\nimport { xai } from '@ai-sdk/xai';\n\nfunction pay() {\n  return stripe.customers.create({});\n}\n"
         }, ['stripe']]

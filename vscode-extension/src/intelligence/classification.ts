@@ -157,13 +157,14 @@ function detectFromBarePackages(packages: string[], bundle: ContextBundle): Prov
     ?? null;
 }
 
-function detectFromImportStatements(lines: string[], code: string): ProviderInfo | null {
+function detectFromImportStatements(lines: string[], code: string, filePath: string): ProviderInfo | null {
   const imported = lines
     .map(extractPackageFromImport)
     .map(pkg => pkg ? lookupProvider(pkg) : null)
     .filter(info => info !== null);
 
   return imported.find(info => info.category === 'llm' && hasKnownLlmCall(code, info.provider))
+    ?? imported.find(info => info.category !== 'llm' || hasLlmCallSite(code, info.provider, filePath))
     ?? imported[0]
     ?? null;
 }
@@ -172,7 +173,7 @@ export function detectProvidersQuick(bundle: ContextBundle): ApiClassification |
   const importLines = bundle.imports.split('\n').filter(l => l.trim());
   const info = usesBarePackageNames(bundle.location.fileUri)
     ? detectFromBarePackages(importLines, bundle)
-    : detectFromImportStatements(importLines, bundle.code);
+    : detectFromImportStatements(importLines, bundle.code, bundle.location.fileUri);
 
   return info && {
     role: 'consumer',
