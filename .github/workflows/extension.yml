@@ -1,0 +1,34 @@
+name: extension
+
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - "vscode-extension/**"
+      - "example/**"
+      - ".github/workflows/extension.yml"
+  pull_request:
+    paths: *paths
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: vscode-extension
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: vscode-extension/package-lock.json
+      - run: npm ci
+      # every lint rule is only a warning, so warnings have to fail the check
+      - run: npm run lint -- --max-warnings 0
+      # also compiles
+      - run: npm test
