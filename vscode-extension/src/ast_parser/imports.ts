@@ -9,10 +9,21 @@ const BEFORE_PACKAGE_NAME = new RegExp(
   'gm'
 );
 
+// leaves out types, such as import('pkg').Name and typeof import('pkg')
+const IMPORT_CALL = String.raw`(?<![\w$.]|typeof\s+)import(?!\s*\([^()]*\)\s*\.(?!\s*(?:then|catch|finally)\b))`;
+
+// import('pkg') or require('pkg'), which may also be spread over several lines
+const LOAD_CALL = new RegExp(
+  String.raw`(require|${IMPORT_CALL})\s*\((?:${COMMENT}|\s)*(['"])([^'"\n]+)\2`,
+  'g'
+);
+
 function joinSplitImports(content: string): string {
-  return content.replace(BEFORE_PACKAGE_NAME, text =>
-    text.replace(new RegExp(COMMENT, 'g'), ' ').replace(/\s+/g, ' ')
-  );
+  return content
+    .replace(BEFORE_PACKAGE_NAME, text =>
+      text.replace(new RegExp(COMMENT, 'g'), ' ').replace(/\s+/g, ' ')
+    )
+    .replace(LOAD_CALL, `$1('$3'`);
 }
 
 export function extractImports(content: string, ext: string): string[] {
@@ -67,8 +78,15 @@ export function extractImports(content: string, ext: string): string[] {
         imports.push(trimmed);
       }
     } else {
-      if (trimmed.startsWith('import ') || /^export\b.*\bfrom\s*['"]/.test(trimmed) || trimmed.includes('require(')) {
+      if (trimmed.startsWith('import ') || /^export\b.*\bfrom\s*['"]/.test(trimmed)) {
         imports.push(trimmed);
+        continue;
+      }
+      const code = trimmed.replace(/^(?:\/\*.*?\*\/|\*\/)\s*/, '');
+      const isComment = /^(?:\*(?:\s|$)|\/[/*])/.test(code);
+      // the rest of the line may hold a key, as in require('stripe')('sk_...')
+      for (const [, call, , name] of isComment ? [] : code.matchAll(LOAD_CALL)) {
+        imports.push(`${call}('${name}')`);
       }
     }
   }

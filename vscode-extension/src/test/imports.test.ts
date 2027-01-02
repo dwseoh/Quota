@@ -17,7 +17,36 @@ const joined: [name: string, source: string, expected: string[]][] = [
     ['export everything', `export * as openai\n  from 'openai';`, [`export * as openai from 'openai';`]],
 ];
 
+const loaded: [name: string, source: string, expected: string[]][] = [
+    ['import()', `const { default: OpenAI } = await import('openai');`, [`import('openai')`]],
+    ['import() at the start of a line', `import("openai").then(run);`, [`import('openai')`]],
+    ['import() over several lines', `const sdk = await import(\n  'openai'\n);`, [`import('openai')`]],
+    ['import() with a comment', `import(/* webpackChunkName: "sdk" */ 'openai')`, [`import('openai')`]],
+    ['several on a line', `Promise.all([import('openai'), import('stripe')]);`, [`import('openai')`, `import('stripe')`]],
+    ['require', `const OpenAI = require('openai');`, [`require('openai')`]],
+    ['require over several lines', `const OpenAI = require(\r\n  'openai'\r\n);`, [`require('openai')`]],
+    ['require with a key', `const stripe = require('stripe')('sk_live_1');`, [`require('stripe')`]],
+    ['require after another string', `const sdk = { name: 'mine', load: require('openai') };`, [`require('openai')`]],
+    ['import = require', `import OpenAI = require('openai');`, [`import OpenAI = require('openai');`]],
+    ['import() with then on the next line', `import('openai')\n  .then(run);`, [`import('openai')`]],
+    ['a space before the bracket', `await import ('openai');`, [`import('openai')`]],
+    ['a renamed require', `const sdk = _require('openai');`, [`require('openai')`]],
+    ['a comment before the code', `/** @type {any} */ const sdk = require('openai');`, [`require('openai')`]],
+    ['a comment ending before the code', `/*\n note\n*/ const sdk = require('openai');`, [`require('openai')`]],
+    ['a generator method', `*run() { const sdk = require('openai'); }`, [`require('openai')`]],
+    ['types', `let a: import('stripe').Stripe;\nlet b: typeof import('stripe');`, []],
+    ['quotes that do not match', `require('openai")`, []],
+    ['comments', `// require('openai')\n/** @type {import('stripe').Stripe} */\n/**\n * @param {import('stripe').Stripe} a\n */`, []],
+    ['other calls', `store.import('openai'); reimport('openai'); import(name); require(name);`, []],
+];
+
 suite('extractImports', () => {
+    for (const [name, source, expected] of loaded) {
+        test(`reads a loaded package: ${name}`, () => {
+            assert.deepStrictEqual(extractImports(source, '.ts'), expected);
+        });
+    }
+
     for (const [name, source, expected] of joined) {
         test(`joins a split import: ${name}`, () => {
             assert.deepStrictEqual(extractImports(source, '.ts'), expected);

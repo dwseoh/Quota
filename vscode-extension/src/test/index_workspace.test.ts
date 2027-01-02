@@ -124,6 +124,14 @@ def run():
         assert.deepStrictEqual(callFiles(await indexWorkspace(root), root), ['app.ts']);
     });
 
+    test('finds a call when the sdk is loaded with import()', async () => {
+        const load = `const { default: OpenAI } = await import('openai');`;
+        const call = `return new OpenAI().chat.completions.create({ model: 'gpt-4o', messages: [] });`;
+        write('inside.ts', `export async function run() {\n  ${load}\n  ${call}\n}\n`);
+        write('top.ts', `${load}\nexport function run() {\n  ${call}\n}\n`);
+        assert.deepStrictEqual(callFiles(await indexWorkspace(root), root), ['inside.ts', 'top.ts']);
+    });
+
     test('only exports that name a package count as imports', async () => {
         write('app.ts', `export * from 'openai';\nexport const KEY = 'secret';\nexport function run() { return KEY; }\n`);
         const { units } = await indexWorkspace(root);
