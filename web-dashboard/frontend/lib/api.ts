@@ -1,6 +1,6 @@
 import { generateId } from "./utils";
 
-const API_BASE_URL = "http://localhost:8000/api";
+const API_BASE_URL = `${process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000"}/api`;
 
 import { Scope } from "./types";
 
@@ -17,6 +17,8 @@ export interface ImplementResponse {
     updated_architecture: any;
     explanation: string;
 }
+
+export class ChatLimitError extends Error {}
 
 /**
  * Send a message to the backend chat API
@@ -40,6 +42,10 @@ export async function sendChatMessage(
                 chat_width: chatWidth || 600,  // Increased default width
             }),
         });
+
+        if (response.status === 429) {
+            throw new ChatLimitError("Chat limit reached");
+        }
 
         if (!response.ok) {
             throw new Error(`API error: ${response.status} ${response.statusText}`);
