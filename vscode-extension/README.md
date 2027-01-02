@@ -22,8 +22,8 @@ to use gemini, `cp ../.env.example .env`, add your `GEMINI_API_KEY`, and turn on
 
 ## commands
 
-- **quota: refresh cost analysis** — re-scans everything.
-- **quota: update user count** — changes the projection math.
+- **refresh cost analysis**: scans files that changed and updates the costs.
+- **update user count for simulation**: changes the projection math.
 
 ## testing
 
