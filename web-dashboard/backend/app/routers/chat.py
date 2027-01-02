@@ -4,8 +4,9 @@ import uuid
 import re
 import json
 from typing import Dict, List, Optional
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from app.models.chat import ChatRequest, ChatResponse, ImplementRequest, ImplementResponse
+from app.services.chat_limiter import enforce_chat_limit
 from app.services.gemini_service import GeminiService
 from app.services.rag_service import RAGService
 from app.services.architecture_service import ArchitectureService
@@ -83,7 +84,7 @@ def detect_canvas_intent(message: str) -> bool:
     return has_architecture and has_action
 
 
-@router.post("", response_model=ChatResponse)
+@router.post("", response_model=ChatResponse, dependencies=[Depends(enforce_chat_limit)])
 async def chat(request: ChatRequest):
     """
     Handle chat messages with RAG context and canvas implementation detection.
@@ -207,7 +208,7 @@ async def chat(request: ChatRequest):
         raise HTTPException(status_code=500, detail=f"Error processing chat: {str(e)}")
 
 
-@router.post("/implement", response_model=ImplementResponse)
+@router.post("/implement", response_model=ImplementResponse, dependencies=[Depends(enforce_chat_limit)])
 async def implement_architecture(request: ImplementRequest):
     """
     Implement architecture changes based on user request.

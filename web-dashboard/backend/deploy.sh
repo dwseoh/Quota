@@ -34,13 +34,14 @@ gcloud builds submit --tag gcr.io/$PROJECT_ID/$SERVICE_NAME
 
 # Deploy to Cloud Run
 echo -e "${YELLOW}Deploying to Cloud Run...${NC}"
+# ^;^ makes ; the separator, since CORS_ORIGINS contains a comma
 # the backend reads MONGODB_URI, but the secret in Secret Manager is named MONGODB_URL
 gcloud run deploy $SERVICE_NAME \
     --image gcr.io/$PROJECT_ID/$SERVICE_NAME \
     --platform managed \
     --region $REGION \
     --allow-unauthenticated \
-    --set-env-vars "API_TITLE=Quota Backend API,API_VERSION=1.0.0,DEBUG=false" \
+    --set-env-vars "^;^API_TITLE=Quota Backend API;API_VERSION=1.0.0;DEBUG=false;CHAT_LIMIT_PER_HOUR=20;CORS_ORIGINS=https://www.innovation-without-going-broke.tech,https://innovation-without-going-broke.tech" \
     --set-secrets "GEMINI_API_KEY=GEMINI_API_KEY:latest,MONGODB_URI=MONGODB_URL:latest"
 
 # Get the service URL

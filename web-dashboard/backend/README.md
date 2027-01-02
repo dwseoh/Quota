@@ -11,6 +11,16 @@ fastapi server that handles the architecture sandbox logic. basically does rag f
 
 runs at `localhost:8000`. docs at `/docs`.
 
+## settings
+
+- `CHAT_LIMIT_PER_HOUR`: chat messages each visitor can send per hour, 20 by default. each deploy resets it to the value in `deploy.sh` or `cloudbuild.yaml`.
+- `CORS_ORIGINS`: sites allowed to call the backend, separated by commas. `deploy.sh` and `cloudbuild.yaml` set it for production.
+
+## tests
+
+1. `pip install -r requirements-dev.txt`
+2. `python -m pytest`
+
 ## core stuff
 
 - **rag** (`app/services/rag_service.py`): langchain + faiss for technical docs.

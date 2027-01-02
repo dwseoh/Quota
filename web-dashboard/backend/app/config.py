@@ -2,6 +2,7 @@
 import os
 from typing import Optional
 from dotenv import load_dotenv
+from pydantic import Field
 from pydantic_settings import BaseSettings
 
 
@@ -27,6 +28,9 @@ class Settings(BaseSettings):
     def cors_origins_list(self) -> list[str]:
         """Get CORS origins as a list."""
         return [origin.strip() for origin in self.cors_origins.split(",")]
+    
+    # Chat requests allowed per visitor per hour
+    chat_limit_per_hour: int = Field(default=20, ge=1)
     
     # Server
     host: str = "0.0.0.0"

@@ -42,3 +42,7 @@ class MongoDB:
 def get_sandboxes_collection():
     """Get the sandboxes collection."""
     return MongoDB.get_collection("sandboxes")
+
+
+def get_chat_visitors_collection():
+    return MongoDB.get_collection("chat_visitors")
